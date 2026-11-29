@@ -79,7 +79,7 @@ public enum AndroidWiFiRecovery {
     public static let settle: TimeInterval = 10
     /// Between two checks of one device.
     public static let interval: TimeInterval = 60
-    public static let tcpipPort = "5555"
+    public static let tcpipPort = 5555
 
     public enum Action: Equatable, Sendable {
         case nothing
@@ -100,8 +100,9 @@ public enum AndroidWiFiRecovery {
     }
 
     /// What to do from `getprop service.adb.tcp.port` and the `wlan0` address.
-    public static func action(tcpPort: String, hasWLANAddress: Bool) -> Action {
-        guard hasWLANAddress else { return .nothing }
-        return tcpPort.trimmingCharacters(in: .whitespacesAndNewlines) == tcpipPort ? .connect : .tcpip
+    /// A failed `getprop` (`propertyRead == false`) says nothing about adbd: do nothing.
+    public static func action(propertyRead: Bool = true, tcpPort: String, hasWLANAddress: Bool) -> Action {
+        guard propertyRead, hasWLANAddress else { return .nothing }
+        return Int(tcpPort.trimmingCharacters(in: .whitespacesAndNewlines)) == tcpipPort ? .connect : .tcpip
     }
 }

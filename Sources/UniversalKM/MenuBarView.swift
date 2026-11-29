@@ -273,8 +273,10 @@ struct MenuBarView: View {
     private func wifiRow(_ status: AndroidDeviceStatus) -> some View {
         let peer = status.peerID
         let pending = wifiPending.contains(peer)
-        let note = AndroidWiFiNote.make(isOn: status.isWiFiOn, connected: status.hasWiFi,
-                                        restoring: status.isRestoringWiFi && !pending, needsCable: status.wifiNeedsCable)
+        // No line while a click is being handled: the spinner shows that.
+        let note = pending ? AndroidWiFiNote.none
+            : AndroidWiFiNote.make(isOn: status.isWiFiOn, connected: status.hasWiFi,
+                                   restoring: status.isRestoringWiFi, needsCable: status.wifiNeedsCable)
         HStack {
             Text("Wi‑Fi")
             Spacer()
@@ -287,6 +289,10 @@ struct MenuBarView: View {
             .toggleStyle(.switch)
             .controlSize(.small)
             .disabled(pending)
+        }
+        .onChange(of: status.hasWiFi) { _, connected in
+            // The old click error must not come back after a later disconnect.
+            if connected { wifiErrors[peer] = nil }
         }
         .help("Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect.")
         switch note {
@@ -301,8 +307,8 @@ struct MenuBarView: View {
         case .unreachable:
             wifiNote(Text("Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging."), .secondary)
         }
-        // The error of the last click is shown only while there is no connection.
-        if let error = wifiErrors[peer], !status.hasWiFi {
+        // The error of the last click is shown only while Wi‑Fi is on and there is no connection.
+        if let error = wifiErrors[peer], status.isWiFiOn, !status.hasWiFi, !pending {
             wifiNote(Text(verbatim: error), .orange)
         }
     }

@@ -100,5 +100,8 @@ struct AndroidWiFiRecoveryTests {
         #expect(AndroidWiFiRecovery.action(tcpPort: "-1", hasWLANAddress: true) == .tcpip)
         #expect(AndroidWiFiRecovery.action(tcpPort: "5555", hasWLANAddress: false) == .nothing)
         #expect(AndroidWiFiRecovery.action(tcpPort: "", hasWLANAddress: false) == .nothing)
+        // A failed getprop is not "adbd is not on TCP".
+        #expect(AndroidWiFiRecovery.action(propertyRead: false, tcpPort: "", hasWLANAddress: true) == .nothing)
+        #expect(AndroidWiFiRecovery.action(propertyRead: false, tcpPort: "5555", hasWLANAddress: true) == .nothing)
     }
 }
