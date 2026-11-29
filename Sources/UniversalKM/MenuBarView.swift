@@ -299,7 +299,7 @@ struct MenuBarView: View {
         case .none:
             EmptyView()
         case .restoring:
-            wifiNote(Text("The phone restarted: switching Wi‑Fi back on through the cable…"), .secondary)
+            wifiNote(Text("Switching Wi‑Fi back on through the cable…"), .secondary)
         case .connected:
             wifiNote(Text("Connected over Wi‑Fi"), .secondary)
         case .needsCable:

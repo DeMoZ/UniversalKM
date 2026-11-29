@@ -169,6 +169,10 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
     /// Devices switched off while `tcpip` was restarting adbd, still waiting for the cable transport to
     /// come back to run `adb usb`.
     private var pendingUSB: Set<String> = []
+    /// A `startTCPIP` that came while one was running for the device: it gets the result of the running one.
+    private var tcpipWaiters: [String: [@Sendable (Result<String, ADBError>) -> Void]] = [:]
+    /// When `adb tcpip` last ran for a device (uptime).
+    private var tcpipRanAt: [String: TimeInterval] = [:]
     /// Since when a device with Wi‑Fi on is on the cable and not on the network (design D6).
     private var cableWithoutWiFiSince: [String: TimeInterval] = [:]
     private var batteries: [String: AndroidBattery] = [:]
@@ -353,31 +357,51 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
     /// `enableWiFi` on `queue`, by serial number.
     private func startTCPIP(_ key: String, completion: @escaping @Sendable (Result<String, ADBError>) -> Void) {
         guard let adb else { completion(.failure(.noADB)); return }
+        // One chain per device: a second request waits for the running one (it re-reads the choice) and
+        // gets its result.
+        if tcpipRunning.contains(key) {
+            tcpipWaiters[key, default: []].append(completion)
+            return
+        }
         guard let transport = cableTransport(key) else { completion(.failure(.failed("no USB debugging connection"))); return }
         tcpipRunning.insert(key)
         publish()
-        let done: @Sendable (Result<String, ADBError>) -> Void = { [weak self] result in
+        let done: @Sendable (Result<String, ADBError>, Bool) -> Void = { [weak self] result, abortedByOff in
             guard let self else { return }
             self.tcpipRunning.remove(key)
             if case .success = result { self.tcpipRefused.remove(key) }
+            let waiters = self.tcpipWaiters.removeValue(forKey: key) ?? []
+            // Switched off: adbd may be listening on TCP (before this chain or from its `tcpip`), close it.
+            if self.wifiChoices.isOff(key) { self.returnToUSB(key) }
             self.publish()
-            completion(result)
+            if abortedByOff, self.wifiChoices.isOn(key) {
+                // Off, then on again during the chain: run it again; every click waits for that result
+                // (the abort is not an error of the last click).
+                self.startTCPIP(key) { result in
+                    completion(result)
+                    waiters.forEach { $0(result) }
+                }
+            } else {
+                completion(result)
+                waiters.forEach { $0(result) }
+            }
         }
         adb.run(["-s", transport, "shell", "ip", "-4", "addr", "show", "wlan0"], timeout: 5, on: queue) { [weak self] result in
             guard let self else { return }
             guard let ip = ADBClient.wlanAddress(result.output) else {
-                done(.failure(.failed("the phone is not on Wi‑Fi")))
+                done(.failure(.failed("the phone is not on Wi‑Fi")), false)
                 return
             }
             // The user may have switched Wi‑Fi off while the phone was asked: then adbd stays as it is.
             guard self.wifiChoices.isOn(key) else {
-                done(.failure(.failed("Wi‑Fi was switched off")))
+                done(.failure(.failed("Wi‑Fi was switched off")), true)
                 return
             }
             let address = "\(ip):\(Self.tcpipPort)"
             adb.run(["-s", transport, "tcpip", String(Self.tcpipPort)], timeout: 10, on: self.queue) { [weak self] result in
                 guard let self else { return }
-                guard result.ok else { done(.failure(.failed(result.error))); return }
+                guard result.ok else { done(.failure(.failed(result.error)), false); return }
+                self.tcpipRanAt[key] = ProcessInfo.processInfo.systemUptime
                 self.wifiAddresses[key] = address
                 UserDefaults.standard.set(self.wifiAddresses, forKey: Self.wifiKey)
                 self.log.info("tcpip on \(address, privacy: .public)")
@@ -385,13 +409,12 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
                 self.queue.asyncAfter(deadline: .now() + 2) { [weak self] in
                     guard let self else { return }
                     if self.wifiChoices.isOff(key) {
-                        // Switched off during the restart of adbd: do not connect, put adbd back to USB.
-                        self.returnToUSB(key)
-                        done(.failure(.failed("Wi‑Fi was switched off")))
+                        // Switched off during the restart of adbd: do not connect; `done` puts adbd back to USB.
+                        done(.failure(.failed("Wi‑Fi was switched off")), true)
                         return
                     }
                     self.connect(address, key: key)
-                    done(.success(address))
+                    done(.success(address), false)
                 }
             }
         }
@@ -407,8 +430,13 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
             return
         }
         pendingUSB.remove(key)
-        log.info("Wi‑Fi was switched off during tcpip for \(key, privacy: .public): adbd back to USB")
-        adb.run(["-s", cable, "usb"], timeout: 10, on: queue) { _ in }
+        log.info("Wi‑Fi is off for \(key, privacy: .public): adbd back to USB")
+        adb.run(["-s", cable, "usb"], timeout: 10, on: queue) { [weak self] result in
+            guard let self, !result.ok, self.wifiChoices.isOff(key) else { return }
+            // Try again on the next reconnect round.
+            self.log.error("adb usb for \(key, privacy: .public) failed: \(result.error, privacy: .public)")
+            self.pendingUSB.insert(key)
+        }
     }
 
     /// ADB over the cable of a device, ready for commands.
@@ -439,9 +467,14 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
                 reconnectWiFi(force: [key])
                 queue.asyncAfter(deadline: .now() + Self.wifiWait) { [weak self] in
                     guard let self else { return }
-                    completion(self.candidates(key).contains { $0.0 == .wifi }
-                               ? .success(())
-                               : .failure(.failed("not found on the network")))
+                    if self.candidates(key).contains(where: { $0.0 == .wifi }) {
+                        completion(.success(()))
+                    } else if self.tcpipRunning.contains(key) {
+                        // A recovery over the cable is still working: report its result, not a guess.
+                        self.tcpipWaiters[key, default: []].append { completion($0.map { _ in () }) }
+                    } else {
+                        completion(.failure(.failed("not found on the network")))
+                    }
                 }
             } else {
                 tcpipRefused.remove(key)
@@ -449,8 +482,13 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
                 for entry in adbDevices.values where entry.key == key && entry.device.isNetwork {
                     adb.run(["disconnect", entry.device.serial], timeout: 5, on: queue) { _ in }
                 }
-                if let cable, wifiAddresses[key]?.hasSuffix(":\(Self.tcpipPort)") == true {
-                    adb.run(["-s", cable, "usb"], timeout: 10, on: queue) { _ in }
+                if tcpipRunning.contains(key) {
+                    // The running chain closes adbd's TCP port itself when it ends (`done`).
+                } else if cable != nil {
+                    if wifiAddresses[key]?.hasSuffix(":\(Self.tcpipPort)") == true { returnToUSB(key) }
+                } else if let ran = tcpipRanAt[key], ProcessInfo.processInfo.systemUptime - ran < 30 {
+                    // `tcpip` just ran and adbd is still restarting: the cable is not there yet.
+                    pendingUSB.insert(key)
                 }
                 reconcile()
                 completion(.success(()))
@@ -623,7 +661,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
         for key in Array(cableWithoutWiFiSince.keys) where !wanted.contains(key) || wifiChoices.isOff(key) {
             cableWithoutWiFiSince[key] = nil
         }
-        for key in pendingUSB where wifiChoices.isOff(key) && cableTransport(key) != nil { returnToUSB(key) }
+        for key in pendingUSB where wifiChoices.isOff(key) && !tcpipRunning.contains(key) && cableTransport(key) != nil { returnToUSB(key) }
         pendingUSB = pendingUSB.filter { wifiChoices.isOff($0) }
         guard !missing.isEmpty else { return }
         for key in missing {
