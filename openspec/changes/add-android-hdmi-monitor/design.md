@@ -318,4 +318,24 @@ These do not change the approach or the tasks; the defaults below are in the spe
 
 ## Spike results
 
-(Filled in by task 1.)
+(Task 1.2, filled as the spike goes. Route R1, SM-G970F, Android 12, DeX off, 2026-11-30. "dumpsys/logcat" = read by the executor over adb; "seen" = Roman looked at the monitor.)
+
+| Item | Result | Source |
+|---|---|---|
+| Shell starts the foreground service of the stopped app (R1) | yes: `am start-foreground-service -n com.universalkm.display/.MonitorService` returns no error; `isForeground=true`, type mediaPlayback | dumpsys activity services, 2026-11-30 |
+| `Presentation` shows on the HDMI display | window `ty=PRESENTATION` on `mDisplayId=9`, logcat "presentation shown on display 9" | dumpsys window, logcat, 2026-11-30 |
+| `TYPE_APPLICATION_OVERLAY` for the window | refused (`permission denied for window type 2038`, needs SYSTEM_ALERT_WINDOW); the default Presentation type works without a permission, so do not set a type | logcat, 2026-11-30 |
+| Pattern visible on the monitor | pending Roman | seen |
+| Phone's own screen keeps its app | focus stays on display 0 (`mCurrentFocus` = the foreground app on display 0; display 9 has no focus, no tasks) | dumpsys window displays, 2026-11-30 |
+| Keys typed on the Mac reach the phone's app | pending | |
+| Mouse pointer location | pending | |
+| Phone locked, then unlocked | pending | |
+| Screen timeout with the pattern on | pending (`screen_off_timeout` setting reads null, the system default applies) | |
+| Monitor unplugged and replugged | pending | |
+| DeX turned on while the pattern shows | pending | |
+| DeX marker in the full `dumpsys display` with DeX off | none in the display records; the only "DeX" text is `Samsung DeX` among remembered Wi-Fi display entries (not a state); `sem_desktop_mode_enabled` secure setting reads null | dumpsys display, 2026-11-30 |
+| `getSupportedModes()` vs dumpsys modes | pending; dumpsys modes of the HDMI display: 18 = 2560x1600@60.01, 19 = 720x480, 20 = 1280x720, 21 = 1920x1200, 22 = 640x480 | dumpsys display |
+| `preferredDisplayModeId` honored | pending (note only) | |
+| SM-X115 presentation display with a USB-C adapter | not checked (no adapter, tablet not connected to this task) | |
+
+Fixture: `Tests/UniversalKMCoreTests/Fixtures/adb/dumpsys-display-hdmi.txt` holds the two `mBaseDisplayInfo` lines (DeX off): "Built-in Screen" id 0, and "HDMI Screen" id 9 with `FLAG_PRESENTATION`, 2560 x 1600, type EXTERNAL.
