@@ -164,7 +164,6 @@
 "Click to stop sending the keyboard and mouse to this device. It stays connected: files and the clipboard keep working." = "Нажмите, чтобы не передавать клавиатуру и мышь на это устройство. Оно остаётся подключённым: файлы и буфер обмена работают.";
 "Click to send the keyboard and mouse to this device again." = "Нажмите, чтобы снова передавать клавиатуру и мышь на это устройство.";
 "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect." = "Держать adb этого устройства на Wi‑Fi, чтобы оно работало без кабеля. Выключено: приложение отключает его от Wi‑Fi и не подключается снова.";
-"To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections." = "Чтобы включить Wi‑Fi, подключите кабель с отладкой по USB или выполните сопряжение с телефоном по коду в разделе «Подключения».";
 "“%@” was on Wi‑Fi through the cable: after a phone restart, connect the cable and switch Wi‑Fi on again in its row." = "«%@» был на Wi‑Fi через кабель: после перезапуска телефона подключите кабель и снова включите Wi‑Fi в его строке.";
 "Motion Camera" = "Камера движения";
 "Installing…" = "Установка…";
@@ -237,7 +236,7 @@
 "Show the lock pattern dots" = "Показать точки графического ключа";
 "No pattern on the screen. Swipe the lock screen up first, then press this button again." = "На экране нет графического ключа. Сначала смахните экран блокировки вверх, потом снова нажмите эту кнопку.";
 "Draw your pattern through the dots" = "Проведите ключ по точкам";
-"The phone restarted: switching Wi‑Fi back on through the cable…" = "Телефон перезагрузился: снова включаю Wi‑Fi через кабель…";
+"Switching Wi‑Fi back on through the cable…" = "Снова включаю Wi‑Fi через кабель…";
 "The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code." = "Телефон перезагрузился, а перезагрузка выключает Wi‑Fi, включённый через кабель. Подключите кабель один раз: Wi‑Fi включится сам, после этого кабель можно отключить. Или включите на телефоне «Отладку по Wi‑Fi», если он сопряжён по коду.";
 "charging" = "заряжается";
 "charged" = "заряжен";
@@ -269,3 +268,5 @@
 "The receiver on the device does not answer." = "Приёмник на устройстве не отвечает.";
 "The device sent data the Mac cannot read." = "Устройство прислало данные, которые Mac не может прочитать.";
 "The device closed the monitor." = "Устройство отключило монитор.";
+"Connected over Wi‑Fi" = "Подключено по Wi‑Fi";
+"Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging." = "Сейчас по Wi‑Fi недоступно. Приложение продолжает пробовать. Если телефон перезагрузился, подключите кабель один раз или включите «Отладку по Wi‑Fi».";

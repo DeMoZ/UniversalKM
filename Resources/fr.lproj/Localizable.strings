@@ -164,7 +164,6 @@
 "Click to stop sending the keyboard and mouse to this device. It stays connected: files and the clipboard keep working." = "Cliquez pour ne plus envoyer le clavier et la souris à cet appareil. Il reste connecté : les fichiers et le presse-papiers fonctionnent toujours.";
 "Click to send the keyboard and mouse to this device again." = "Cliquez pour envoyer de nouveau le clavier et la souris à cet appareil.";
 "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect." = "Garder adb sur le Wi‑Fi pour cet appareil afin qu’il fonctionne sans câble. Désactivé : l’app le déconnecte du Wi‑Fi et ne se reconnecte pas.";
-"To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections." = "Pour activer le Wi‑Fi, branchez le câble avec le débogage USB ou associez le téléphone avec un code dans Connexions.";
 "“%@” was on Wi‑Fi through the cable: after a phone restart, connect the cable and switch Wi‑Fi on again in its row." = "« %@ » était sur le Wi‑Fi via le câble : après un redémarrage du téléphone, branchez le câble et réactivez le Wi‑Fi dans sa ligne.";
 "Motion Camera" = "Caméra de mouvement";
 "Installing…" = "Installation…";
@@ -237,7 +236,7 @@
 "Show the lock pattern dots" = "Afficher les points du schéma";
 "No pattern on the screen. Swipe the lock screen up first, then press this button again." = "Aucun schéma à l’écran. Balayez d’abord l’écran de verrouillage vers le haut, puis cliquez à nouveau sur ce bouton.";
 "Draw your pattern through the dots" = "Tracez votre schéma par les points";
-"The phone restarted: switching Wi‑Fi back on through the cable…" = "Le téléphone a redémarré : réactivation du Wi‑Fi par le câble…";
+"Switching Wi‑Fi back on through the cable…" = "Réactivation du Wi‑Fi par le câble…";
 "The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code." = "Le téléphone a redémarré, et un redémarrage coupe le Wi‑Fi activé par le câble. Branchez le câble une fois : le Wi‑Fi revient tout seul, puis le câble peut être retiré. Ou activez le débogage sans fil sur le téléphone s’il est associé avec un code.";
 "charging" = "en charge";
 "charged" = "chargé";
@@ -269,3 +268,5 @@
 "The receiver on the device does not answer." = "Le récepteur sur l’appareil ne répond pas.";
 "The device sent data the Mac cannot read." = "L’appareil a envoyé des données que le Mac ne peut pas lire.";
 "The device closed the monitor." = "L’appareil a fermé l’écran.";
+"Connected over Wi‑Fi" = "Connecté en Wi‑Fi";
+"Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging." = "Injoignable en Wi‑Fi pour le moment. L’app continue d’essayer. Si le téléphone a redémarré, branchez le câble une fois ou activez le débogage sans fil.";

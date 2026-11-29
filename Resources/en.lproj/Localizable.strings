@@ -164,7 +164,6 @@
 "Click to stop sending the keyboard and mouse to this device. It stays connected: files and the clipboard keep working." = "Click to stop sending the keyboard and mouse to this device. It stays connected: files and the clipboard keep working.";
 "Click to send the keyboard and mouse to this device again." = "Click to send the keyboard and mouse to this device again.";
 "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect." = "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect.";
-"To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections." = "To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections.";
 "“%@” was on Wi‑Fi through the cable: after a phone restart, connect the cable and switch Wi‑Fi on again in its row." = "“%@” was on Wi‑Fi through the cable: after a phone restart, connect the cable and switch Wi‑Fi on again in its row.";
 "Motion Camera" = "Motion Camera";
 "Installing…" = "Installing…";
@@ -237,7 +236,7 @@
 "Show the lock pattern dots" = "Show the lock pattern dots";
 "No pattern on the screen. Swipe the lock screen up first, then press this button again." = "No pattern on the screen. Swipe the lock screen up first, then press this button again.";
 "Draw your pattern through the dots" = "Draw your pattern through the dots";
-"The phone restarted: switching Wi‑Fi back on through the cable…" = "The phone restarted: switching Wi‑Fi back on through the cable…";
+"Switching Wi‑Fi back on through the cable…" = "Switching Wi‑Fi back on through the cable…";
 "The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code." = "The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code.";
 "charging" = "charging";
 "charged" = "charged";
@@ -269,3 +268,5 @@
 "The receiver on the device does not answer." = "The receiver on the device does not answer.";
 "The device sent data the Mac cannot read." = "The device sent data the Mac cannot read.";
 "The device closed the monitor." = "The device closed the monitor.";
+"Connected over Wi‑Fi" = "Connected over Wi‑Fi";
+"Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging." = "Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging.";

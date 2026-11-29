@@ -164,7 +164,6 @@
 "Click to stop sending the keyboard and mouse to this device. It stays connected: files and the clipboard keep working." = "クリックすると、このデバイスへのキーボードとマウスの送信を止めます。接続は保たれ、ファイルとクリップボードは引き続き使えます。";
 "Click to send the keyboard and mouse to this device again." = "クリックすると、このデバイスへのキーボードとマウスの送信を再開します。";
 "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect." = "このデバイスの adb を Wi‑Fi のままにして、ケーブルなしで使えるようにします。オフ：App は Wi‑Fi 接続を切り、再接続しません。";
-"To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections." = "Wi‑Fi をオンにするには、USB デバッグを有効にしてケーブルで接続するか、「接続」でコードを使って電話をペアリングしてください。";
 "“%@” was on Wi‑Fi through the cable: after a phone restart, connect the cable and switch Wi‑Fi on again in its row." = "“%@”はケーブル経由で Wi‑Fi に接続していました：電話の再起動後は、ケーブルを接続してその行で Wi‑Fi をもう一度オンにしてください。";
 "Motion Camera" = "モーションカメラ";
 "Installing…" = "インストール中…";
@@ -237,7 +236,7 @@
 "Show the lock pattern dots" = "パターンロックの点を表示";
 "No pattern on the screen. Swipe the lock screen up first, then press this button again." = "画面にパターンがありません。まずロック画面を上にスワイプしてから、もう一度このボタンを押してください。";
 "Draw your pattern through the dots" = "点をなぞってパターンを描いてください";
-"The phone restarted: switching Wi‑Fi back on through the cable…" = "電話が再起動しました：ケーブル経由で Wi‑Fi を再びオンにしています…";
+"Switching Wi‑Fi back on through the cable…" = "ケーブル経由で Wi‑Fi を再びオンにしています…";
 "The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code." = "電話が再起動しました。再起動すると、ケーブル経由でオンにした Wi‑Fi はオフになります。ケーブルを一度つなぐと Wi‑Fi は自動で戻り、その後ケーブルは外せます。ペア設定コードでペアリング済みなら、電話で「ワイヤレス デバッグ」をオンにしても戻ります。";
 "charging" = "充電中";
 "charged" = "充電完了";
@@ -269,3 +268,5 @@
 "The receiver on the device does not answer." = "デバイスの受信アプリが応答しません。";
 "The device sent data the Mac cannot read." = "デバイスから Mac が読み取れないデータが届きました。";
 "The device closed the monitor." = "デバイス側でモニターが閉じられました。";
+"Connected over Wi‑Fi" = "Wi‑Fi で接続中";
+"Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging." = "現在 Wi‑Fi では接続できません。App は再試行を続けます。電話が再起動した場合は、ケーブルを一度つなぐか、「ワイヤレス デバッグ」をオンにしてください。";
