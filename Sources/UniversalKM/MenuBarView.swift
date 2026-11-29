@@ -266,50 +266,53 @@ struct MenuBarView: View {
         }
     }
 
-    /// adb over Wi‑Fi of an Android device. It shows whether the device is on Wi‑Fi now; it can be
-    /// switched on over the cable with USB debugging (`adb tcpip`), or when the user switched it off
-    /// before (the saved address and Wireless debugging are tried again).
+    /// adb over Wi‑Fi of an Android device. The switch shows the user's choice, not the connection: it
+    /// stays on while the phone restarts or is away, and changes only by a click. The line under it says
+    /// what the connection really is.
     @ViewBuilder
     private func wifiRow(_ status: AndroidDeviceStatus) -> some View {
         let peer = status.peerID
         let pending = wifiPending.contains(peer)
-        let canSwitch = pending || status.hasWiFi || status.hasADBOverUSB || status.isWiFiOff
+        let note = AndroidWiFiNote.make(isOn: status.isWiFiOn, connected: status.hasWiFi,
+                                        restoring: status.isRestoringWiFi && !pending, needsCable: status.wifiNeedsCable)
         HStack {
             Text("Wi‑Fi")
             Spacer()
             if pending { ProgressView().controlSize(.small) }
             Toggle("Wi‑Fi", isOn: Binding(
-                get: { status.hasWiFi && !status.isWiFiOff },
+                get: { status.isWiFiOn },
                 set: { setWiFi($0, peer) }
             ))
             .labelsHidden()
             .toggleStyle(.switch)
             .controlSize(.small)
-            .disabled(!canSwitch || pending)
+            .disabled(pending)
         }
-        .help(canSwitch
-              ? String(localized: "Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect.")
-              : String(localized: "To switch Wi‑Fi on, connect the cable with USB debugging, or pair the phone with a code under Connections."))
-        if status.isRestoringWiFi && !pending {
-            Text("The phone restarted: switching Wi‑Fi back on through the cable…")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-        } else if status.wifiNeedsCable {
-            Text("The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code.")
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+        .help("Keep adb on Wi‑Fi for this device, so it works without the cable. Off: the app disconnects it from Wi‑Fi and does not reconnect.")
+        switch note {
+        case .none:
+            EmptyView()
+        case .restoring:
+            wifiNote(Text("The phone restarted: switching Wi‑Fi back on through the cable…"), .secondary)
+        case .connected:
+            wifiNote(Text("Connected over Wi‑Fi"), .secondary)
+        case .needsCable:
+            wifiNote(Text("The phone restarted, and a restart turns off Wi‑Fi that was switched on through the cable. Connect the cable once: Wi‑Fi comes back by itself, then the cable can go. Or turn on Wireless debugging on the phone if it is paired with a code."), .orange)
+        case .unreachable:
+            wifiNote(Text("Not reachable over Wi‑Fi now. The app keeps trying. If the phone restarted, connect the cable once or turn on Wireless debugging."), .secondary)
         }
-        if let error = wifiErrors[peer] {
-            Text(error)
-                .font(.caption)
-                .foregroundStyle(.orange)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
+        // The error of the last click is shown only while there is no connection.
+        if let error = wifiErrors[peer], !status.hasWiFi {
+            wifiNote(Text(verbatim: error), .orange)
         }
+    }
+
+    private func wifiNote(_ text: Text, _ color: Color) -> some View {
+        text
+            .font(.caption)
+            .foregroundStyle(color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func setWiFi(_ on: Bool, _ peer: UInt16) {
