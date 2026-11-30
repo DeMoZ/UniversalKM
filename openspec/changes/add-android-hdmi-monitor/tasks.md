@@ -82,6 +82,8 @@ Devices: phone Galaxy S10e **SM-G970F** (Android 12, adb over Wi‑Fi `192.168.1
 
 ## 6. Checks on real hardware (all specs)
 
+Status 2026-11-30: Roman decided to release 0.1.21 without the remaining hardware checks of this group. Done so far: the Mac picture on the monitor seen by Roman with the dev build (6.2, picture only), both components and the wake lock seen on the phone by the executor, `swift test` (262) and the receiver core tests (60) green, review clean after four rounds. Not done: replug, DeX, Wi‑Fi loss and lock with the final code, latency (6.3), the tablet as a third display (6.4), the receiver update and Screen Recording reset (6.5). The change stays unarchived until these are checked.
+
 - [ ] 6.1 `swift test` and `scripts/build-app.sh`; `scripts/build-display-apk.sh --test`. Verify: all green; `ukm-display.apk` (versionCode 3) is inside the built `.app`.
 - [ ] 6.2 **[Roman]** SM-G970F over Wi‑Fi, monitor on the hub, DeX off, with a dated note for each spec scenario in this file:
   - switch on → display within 15 s (spec "Automatic start");
