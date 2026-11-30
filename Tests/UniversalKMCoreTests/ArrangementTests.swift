@@ -321,3 +321,44 @@ private func zoneLength(_ zone: HandoffZone) -> Double {
     let saved = try JSONEncoder().encode(DeviceArrangement(devices: [device]))
     #expect(try JSONDecoder().decode(DeviceArrangement.self, from: saved).devices[0].isInputOn == false)
 }
+
+// MARK: Displays that do not accept devices (an external monitor of a device)
+
+private let hdmi = DisplayInfo(uuid: "hdmi", frame: CGRect(x: 1512, y: 0, width: 2560, height: 500), acceptsDevices: false)
+
+@Test func snapNextToAMonitorDisplayLandsOnAMacDisplay() throws {
+    let size = ArrangementLayout.size(kind: .phone, orientation: .portrait, mainDisplayHeight: 982)
+    let snap = try #require(ArrangementLayout.snap(CGRect(x: 4100, y: 100, width: size.width, height: size.height),
+                                                   displays: [laptop, hdmi], occupied: []))
+    #expect(snap.displayUUID == "laptop")
+}
+
+@Test func temporaryDeviceIsNeverPlacedOnAMonitorDisplay() throws {
+    let device = PlacedDevice(name: "P", kind: .phone, anchorDisplayUUID: "gone", side: .right, offset: 0.5)
+    let layout = try #require(ArrangementLayout.layout(DeviceArrangement(devices: [device]), displays: [laptop, hdmi]).first)
+    #expect(layout.isTemporary)
+    #expect(layout.zone.displayUUID == "laptop")
+    let anchored = PlacedDevice(name: "P", kind: .phone, anchorDisplayUUID: "hdmi", side: .right, offset: 0.5)
+    let moved = try #require(ArrangementLayout.layout(DeviceArrangement(devices: [anchored]), displays: [laptop, hdmi]).first)
+    #expect(moved.isTemporary)
+    #expect(moved.zone.displayUUID == "laptop")
+    #expect(moved.zones.allSatisfy { $0.displayUUID != "hdmi" })
+}
+
+@Test func zoneIsCutWhereAMonitorDisplayTouches() throws {
+    let device = phone(.right, offset: 0.3)
+    let layout = try #require(ArrangementLayout.layout(DeviceArrangement(devices: [device]), displays: [laptop, hdmi]).first)
+    let bounds = layout.zone.segments
+    #expect(!bounds.isEmpty)
+    #expect(bounds.allSatisfy { $0.lowerBound >= 499.5 })
+    #expect(zoneLength(layout.zone) < Double(layout.rect.height))
+}
+
+@Test func layoutsWithoutMonitorDisplaysAreUnchanged() throws {
+    let plain = DisplayInfo(uuid: "laptop", frame: CGRect(x: 0, y: 0, width: 1512, height: 982), isMain: true, acceptsDevices: true)
+    #expect(plain == laptop)
+    let device = phone(.right)
+    let a = ArrangementLayout.layout(DeviceArrangement(devices: [device]), displays: [laptop])
+    let b = ArrangementLayout.layout(DeviceArrangement(devices: [device]), displays: [plain])
+    #expect(a == b)
+}

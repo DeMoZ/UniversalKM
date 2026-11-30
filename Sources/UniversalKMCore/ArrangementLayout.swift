@@ -9,12 +9,15 @@ public struct DisplayInfo: Equatable, Hashable, Sendable {
     public var isMain: Bool
     /// Physical size of one point (CGDisplayScreenSize / CGDisplayBounds); nil when unknown.
     public var millimetersPerPoint: Double?
+    public var acceptsDevices: Bool
 
-    public init(uuid: String, frame: CGRect, isMain: Bool = false, millimetersPerPoint: Double? = nil) {
+    public init(uuid: String, frame: CGRect, isMain: Bool = false, millimetersPerPoint: Double? = nil,
+                acceptsDevices: Bool = true) {
         self.uuid = uuid
         self.frame = frame
         self.isMain = isMain
         self.millimetersPerPoint = millimetersPerPoint
+        self.acceptsDevices = acceptsDevices
     }
 
     /// A typical Retina laptop, for displays that do not report their physical size.
@@ -71,6 +74,11 @@ public enum ArrangementLayout {
         return min(max(mm, PlacedDevice.longSideRange.lowerBound), PlacedDevice.longSideRange.upperBound)
     }
 
+    static func hosts(_ displays: [DisplayInfo]) -> [DisplayInfo] {
+        let accepting = displays.filter(\.acceptsDevices)
+        return accepting.isEmpty ? displays : accepting
+    }
+
     static func mainHeight(_ displays: [DisplayInfo]) -> Double {
         Double((displays.first(where: \.isMain) ?? displays.first)?.frame.height ?? 1080)
     }
@@ -87,11 +95,11 @@ public enum ArrangementLayout {
             var placement = device
             var temporary = false
             var rect: CGRect
-            if let display = displays.first(where: { $0.uuid == device.anchorDisplayUUID }) {
+            if let display = displays.first(where: { $0.uuid == device.anchorDisplayUUID && $0.acceptsDevices }) {
                 rect = self.rect(size: size(of: device, on: display), display: display.frame, side: device.side, offset: device.offset)
             } else {
                 temporary = true
-                let rightmost = displays.max { $0.frame.maxX < $1.frame.maxX }!
+                let rightmost = hosts(displays).max { $0.frame.maxX < $1.frame.maxX }!
                 let snapped = defaultPlacement(size: size(of: device, on: rightmost), displays: displays, occupied: placed)
                 placement.anchorDisplayUUID = snapped.displayUUID
                 placement.side = snapped.side
@@ -128,7 +136,7 @@ public enum ArrangementLayout {
     public static func zones(device: PlacedDevice, rect: CGRect, displays: [DisplayInfo]) -> [HandoffZone] {
         var result = [zone(device: device, rect: rect, displays: displays)]
         let epsilon = 0.5
-        for display in displays {
+        for display in displays where display.acceptsDevices {
             let d = display.frame
             for side in DisplaySide.allCases where !(display.uuid == device.anchorDisplayUUID && side == device.side) {
                 let flush: Bool = switch side {
@@ -204,7 +212,7 @@ public enum ArrangementLayout {
     public static func snap(_ rect: CGRect, displays: [DisplayInfo], occupied: [CGRect]) -> Snap? {
         let center = CGPoint(x: rect.midX, y: rect.midY)
         var best: (distance: Double, snap: Snap)?
-        for display in displays {
+        for display in hosts(displays) {
             for side in DisplaySide.allCases {
                 for candidate in candidates(for: rect, display: display, side: side, occupied: occupied)
                 where isFree(candidate.rect, displays: displays, occupied: occupied) {
@@ -219,7 +227,7 @@ public enum ArrangementLayout {
     /// Default place of a new device: right of the rightmost display, vertically centred — or the
     /// nearest free place to it.
     public static func defaultPlacement(size: CGSize, displays: [DisplayInfo], occupied: [CGRect]) -> Snap {
-        let rightmost = displays.max { $0.frame.maxX < $1.frame.maxX }!
+        let rightmost = hosts(displays).max { $0.frame.maxX < $1.frame.maxX }!
         let offset = max(0, (Double(rightmost.frame.height) - Double(size.height)) / 2 / Double(rightmost.frame.height))
         let wanted = rect(size: size, display: rightmost.frame, side: .right, offset: offset)
         return snap(wanted, displays: displays, occupied: occupied)
