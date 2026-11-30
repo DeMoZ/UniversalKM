@@ -157,7 +157,6 @@ public enum ExternalMonitorStart {
         return line
     }
 
-    /// A mark is judged only by a poll that adb really answered after the one seen before.
     public static func retained(_ line: ExternalMonitor.Line?, monitor: ExternalMonitor?, adbReachable: Bool,
                                 polledAt: TimeInterval, previousPolledAt: TimeInterval) -> ExternalMonitor.Line? {
         guard adbReachable, polledAt > previousPolledAt else { return line }

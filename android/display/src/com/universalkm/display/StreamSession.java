@@ -67,6 +67,20 @@ final class StreamSession {
         if (!wakeLock.isHeld()) wakeLock.acquire();
     }
 
+    private synchronized boolean installClient(Client next) {
+        if (closing) return false;
+        client = next;
+        holdWake();
+        return true;
+    }
+
+    private synchronized boolean dropClient(Client old) {
+        if (client != old) return false;
+        client = null;
+        releaseWake();
+        return true;
+    }
+
     private synchronized void releaseWake() {
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
     }
@@ -158,8 +172,10 @@ final class StreamSession {
             Client old = client;
             if (old != null) old.closeAndWait();
             Client next = new Client(socket);
-            client = next;
-            holdWake();
+            if (!installClient(next)) {
+                next.close();
+                break;
+            }
             host.clientConnected();
             next.start();
         }
@@ -199,7 +215,9 @@ final class StreamSession {
     }
 
     void close() {
-        closing = true;
+        synchronized (this) {
+            closing = true;
+        }
         Client c = client;
         if (c != null) c.close();
         releaseWake();
@@ -219,6 +237,9 @@ final class StreamSession {
         } catch (InterruptedException ignored) {
         }
         closeServer();
+        Client last = client;
+        if (last != null) last.close();
+        releaseWake();
     }
 
     private final class Client implements Runnable {
@@ -319,11 +340,7 @@ final class StreamSession {
                     socket.close();
                 } catch (IOException ignored) {
                 }
-                if (client == this) {
-                    client = null;
-                    releaseWake();
-                    if (!closing) host.clientWaiting();
-                }
+                if (dropClient(this) && !closing) host.clientWaiting();
             }
         }
 
@@ -373,7 +390,7 @@ final class StreamSession {
                 Surface target = host.surface();
                 byte[] sps = Protocol.findNal(parameterSets, 7), pps = Protocol.findNal(parameterSets, 8);
                 if (sps == null || pps == null) throw new IOException("no parameter sets");
-                if (!MonitorRules.canStartCodec(target != null)) return;
+                if (target == null) return;
                 MediaCodec c = startDecoder(width, height, target, sps, pps);
                 if (c == null) {
                     send(Protocol.ended(Protocol.END_DECODER));

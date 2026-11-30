@@ -47,6 +47,7 @@ final class SecondDisplaySession {
     private var bitrateOverride: Int?
     private var port: Int?
     private var connection: NWConnection?
+    private var attempt: NWConnection?
     private var parser = SecondDisplay.Parser()
     private let link = DisplayLink()
     private var display: UKMVirtualDisplay?
@@ -59,7 +60,6 @@ final class SecondDisplaySession {
     private var lastReceived: TimeInterval = 0
     private var watchdog: Timer?
     private var silence = SecondDisplay.ReceiverWatchdog()
-    private var deviceLocked = false
     private var connectionLost = false
     private let userClicked: Bool
 
@@ -226,11 +226,10 @@ final class SecondDisplaySession {
     }
 
     private func startWatchdog() {
-        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+        watchdog = Timer.scheduledTimer(withTimeInterval: SecondDisplay.watchdogInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.stopped else { return }
-                if self.silence.tick(lastReceived: self.lastReceived, now: ProcessInfo.processInfo.systemUptime,
-                                     locked: self.deviceLocked) {
+                if self.silence.tick(lastReceived: self.lastReceived, now: ProcessInfo.processInfo.systemUptime) {
                     self.connectionLost = true
                     self.finish(Failure(message: String(localized: "The connection to the device was lost.")))
                 }
@@ -504,8 +503,16 @@ final class SecondDisplaySession {
                     default: break
                     }
                 }
+                attempt = c
+                let remaining = max(0.5, deadline.timeIntervalSinceNow)
+                DispatchQueue.main.asyncAfter(deadline: .now() + remaining) { [weak self] in
+                    MainActor.assumeIsolated {
+                        if self?.attempt === c { c.cancel() }
+                    }
+                }
                 c.start(queue: .main)
             }
+            attempt = nil
             if let hello {
                 if stopped {
                     c.cancel()
@@ -566,7 +573,6 @@ final class SecondDisplaySession {
             rotated(toDeviceWidth: width, height)
         case let .monitorState(locked, dexOn, name):
             gotMonitorState = true
-            deviceLocked = locked
             onMonitorState?(locked, dexOn, name)
         case let .ended(reason):
             finish(Failure(message: Self.text(for: reason, kind: kind), reason: reason))
@@ -603,6 +609,7 @@ final class SecondDisplaySession {
         idleTimer = nil
         watchdog?.invalidate()
         watchdog = nil
+        attempt?.cancel()
         let stopSent = connection != nil && !connectionLost
         if stopSent { link.send(.stop) }
         link.attach(nil)
@@ -658,6 +665,7 @@ final class SecondDisplaySession {
         task?.cancel()
         idleTimer?.invalidate()
         watchdog?.invalidate()
+        attempt?.cancel()
         encoder?.invalidate()
         let stopSent = connection != nil && !connectionLost
         if stopSent { link.send(.stop) }

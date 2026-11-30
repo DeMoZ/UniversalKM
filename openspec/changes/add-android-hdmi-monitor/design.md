@@ -200,12 +200,20 @@ Encode/parse in both languages with tests for every cut of the stream, an unknow
 **Review round 2 (2026-11-30), decisions that refine D3, D5 and D8:**
 
 - **Wake lock.** The receiver heartbeat is a thread, and a thread stops while the CPU sleeps, so a locked phone looked silent and the Mac's watchdog ended the display. `StreamSession` now holds a `PARTIAL_WAKE_LOCK` (`android.permission.WAKE_LOCK`) from the moment a Mac client connects until that client ends, `close()` is called or the component is destroyed; both `DisplayActivity` and `MonitorService` use `StreamSession`, so both components hold it. Battery cost: while a Mac display is connected the CPU of the phone cannot sleep (the screen may). Nothing is held while the receiver only waits. Receiver versionCode 4.
-- **Watchdog.** The silence limit is 3 s, and 30 s while the last `MONITOR_STATE` said locked (a second guard in case the lock is held back). The session ends only after two silent ticks in a row (`SecondDisplay.ReceiverWatchdog`), so one tick after a stalled main thread never ends it.
+- **Watchdog.** The silence limit is 3 s and the session ends only after two silent ticks in a row (`SecondDisplay.ReceiverWatchdog`), so one tick after a stalled main thread never ends it. Round 3 removed the longer limit for a locked phone and set the tick to 0.5 s.
 - **Picker and Screen Recording.** The device picker shows an "Open Settings" button (Screen Recording pane) while the last screen session ended with `needsScreenRecording` and the monitor is off. The extra alert stays removed; the two alert strings are gone from the localization.
 - **"Updated" line.** `UpdateRestarts.installerEnded` returns the kinds it dropped, and `SecondDisplays` removes `updated` for them, so a failed or stopped installing session leaves no stale line.
 - **Stop during a start.** The start task holds the session strongly; `finish` calls `onEnd` at once, and the device release (`forward --remove`, `stopservice` / activity stop) waits until the run task has unwound, so it sees the final `port` and `startedOnDevice`.
 - **Marks and polls.** `removed` and `dexBlocked` are judged only by a poll adb really answered (`adbReachable` and `monitorPolledAt` moved forward, `ExternalMonitorStart.retained(…polledAt:previousPolledAt:)`). A poll with an unchanged mirror monitor re-publishes only while the device's switch is on.
 - **Cleanups.** `MonitorRules.canStartCodec` takes only the surface. `pm grant … POST_NOTIFICATIONS` runs before `am start-foreground-service`.
+
+**Review round 3 (2026-11-30), decisions that refine D3, D5 and D8:**
+
+- **One silence limit.** The 30 s limit for a locked phone is gone (it broke "connection lost, display removed within 5 s"); the receiver's `PARTIAL_WAKE_LOCK` keeps heartbeats going while locked. The Mac ticks the watchdog every 0.5 s with a 3 s silence limit and two silent ticks, so the worst case is at most 4.5 s after the last data (tested in the pure part), plus teardown.
+- **Wake lock races.** `StreamSession` installs a client under the lock that holds the wake lock and refuses it when closing; an ending client drops itself and releases the lock only if it is still the current client, so a late old client never releases or clears the new one's. `close()` closes the last client again after the acceptor has joined.
+- **Stop during the handshake.** The in-flight attempt connection is kept and cancelled by `finish` and by quit; each attempt is also cancelled when the 12 s deadline passes.
+- **Screen Recording mark** is cleared at the top of `startScreen`, before the cap and no-adb exits.
+- `MonitorRules.canStartCodec` is inlined as a null check.
 
 ### D9. Layout view and hand-off zones
 

@@ -93,6 +93,7 @@ final class SecondDisplays: ObservableObject {
 
     private func startScreen(peer: UInt16, name: String, byClick: Bool) {
         let target = MonitorTarget(peer: peer, kind: .screen)
+        screenRecordingNeeded.remove(peer)
         guard sessions[target] == nil else { return }
         guard sessions.count < SecondDisplay.maxSessions else {
             capBlocked.insert(peer)
@@ -104,7 +105,6 @@ final class SecondDisplays: ObservableObject {
             return
         }
         errors[target] = nil
-        screenRecordingNeeded.remove(peer)
         decoderEnded.remove(peer)
         let layout = self.layout
         var host = hostCallbacks(peer: peer, kind: .screen)

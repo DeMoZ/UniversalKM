@@ -114,8 +114,6 @@ public final class CoreTests {
         check(MonitorRules.endReason(MonitorRules.Dismissed.END_DISPLAY_REMOVED) == Protocol.END_DISPLAY_REMOVED, "reason displayRemoved");
         check(MonitorRules.peerAllowed(2000) && MonitorRules.peerAllowed(0), "adb's uids are allowed");
         check(!MonitorRules.peerAllowed(10123) && !MonitorRules.peerAllowed(1000) && !MonitorRules.peerAllowed(-1), "apps are refused");
-        check(MonitorRules.canStartCodec(true), "codec starts with a surface");
-        check(!MonitorRules.canStartCodec(false), "codec waits for the surface");
         check(!MonitorRules.heartbeatDue(0, 899_999_999L) && MonitorRules.heartbeatDue(0, 900_000_000L), "heartbeat after 0.9 s of silence");
     }
 

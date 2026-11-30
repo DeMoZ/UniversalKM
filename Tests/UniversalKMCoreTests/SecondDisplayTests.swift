@@ -155,22 +155,33 @@ import Testing
         #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 13))
     }
 
-    @Test func receiverSilenceWhileLocked() {
-        #expect(!SecondDisplay.receiverSilent(lastReceived: 10, now: 39.9, locked: true))
-        #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 40, locked: true))
+    @Test func watchdogWorstCaseBound() {
+        let tick = SecondDisplay.watchdogInterval
+        for offset in stride(from: 0.0, to: tick, by: 0.05) {
+            var watchdog = SecondDisplay.ReceiverWatchdog()
+            let last = 10.0 + offset
+            var now = 10.0 + tick
+            var endedAt: Double?
+            while now < last + 10 {
+                if watchdog.tick(lastReceived: last, now: now) { endedAt = now; break }
+                now += tick
+            }
+            #expect(endedAt != nil)
+            #expect((endedAt ?? 99) - last <= 4.5)
+        }
     }
 
     @Test func watchdogNeedsTwoSilentTicks() {
         var watchdog = SecondDisplay.ReceiverWatchdog()
-        let first = watchdog.tick(lastReceived: 10, now: 14, locked: false)
-        let second = watchdog.tick(lastReceived: 10, now: 15, locked: false)
+        let first = watchdog.tick(lastReceived: 10, now: 14)
+        let second = watchdog.tick(lastReceived: 10, now: 14.5)
         #expect(!first)
         #expect(second)
         var recovered = SecondDisplay.ReceiverWatchdog()
-        let stalled = recovered.tick(lastReceived: 10, now: 14, locked: false)
-        let heard = recovered.tick(lastReceived: 14.5, now: 15, locked: false)
-        let silentAgain = recovered.tick(lastReceived: 14.5, now: 18, locked: false)
-        let silentTwice = recovered.tick(lastReceived: 14.5, now: 19, locked: false)
+        let stalled = recovered.tick(lastReceived: 10, now: 14)
+        let heard = recovered.tick(lastReceived: 14.5, now: 15)
+        let silentAgain = recovered.tick(lastReceived: 14.5, now: 18)
+        let silentTwice = recovered.tick(lastReceived: 14.5, now: 19)
         #expect(!stalled && !heard && !silentAgain)
         #expect(silentTwice)
     }
