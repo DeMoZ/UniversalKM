@@ -13,10 +13,14 @@ import java.util.List;
 public final class Protocol {
     private Protocol() {}
 
-    public static final int VERSION = 1;
+    public static final int VERSION = 2;
     public static final String SOCKET = "ukm_display";
+    public static final String SOCKET_MONITOR = "ukm_display_monitor";
 
-    public static final int HELLO = 1, CONFIG = 2, FRAME = 3, KEY_FRAME_REQUEST = 4, ROTATED = 5, STATS = 6, TOUCH = 7;
+    public static final int HELLO = 1, CONFIG = 2, FRAME = 3, KEY_FRAME_REQUEST = 4, ROTATED = 5, STATS = 6, TOUCH = 7,
+            MONITOR_STATE = 8, ENDED = 9, STOP = 10;
+    public static final int END_DISPLAY_REMOVED = 1, END_DEX_ON = 2, END_NO_DISPLAY = 3, END_DECODER = 4,
+            END_SURFACE_LOST = 5;
     public static final int TOUCH_DOWN = 0, TOUCH_MOVE = 1, TOUCH_UP = 2;
     private static final int MAX_BODY = 16 << 20;
 
@@ -93,6 +97,20 @@ public final class Protocol {
         put16(b, 4, Math.max(0, Math.min(y, 65535)));
         put32(b, 6, timeMs);
         return frame(TOUCH, b);
+    }
+
+    public static byte[] monitorState(boolean locked, boolean dexOn, String name) {
+        byte[] n = name.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int length = Math.min(n.length, 65535);
+        byte[] b = new byte[3 + length];
+        b[0] = (byte) ((locked ? 1 : 0) | (dexOn ? 2 : 0));
+        put16(b, 1, length);
+        System.arraycopy(n, 0, b, 3, length);
+        return frame(MONITOR_STATE, b);
+    }
+
+    public static byte[] ended(int reason) {
+        return frame(ENDED, new byte[] {(byte) reason});
     }
 
     // MARK: Messages from the Mac

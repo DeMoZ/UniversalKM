@@ -73,8 +73,8 @@ import Testing
     /// The same bytes are asserted by the receiver's CoreTests (android/display/test).
     @Test func goldenBytes() {
         func enc(_ m: SecondDisplay.Message) -> [UInt8] { [UInt8](SecondDisplay.encode(m)) }
-        #expect(enc(.hello(version: 1, width: 2000, height: 1200, hardwareH264: true))
-            == [1, 0, 0, 0, 11, 0, 1, 0, 0, 7, 0xD0, 0, 0, 4, 0xB0, 1])
+        #expect(enc(.hello(version: 2, width: 2000, height: 1200, hardwareH264: true))
+            == [1, 0, 0, 0, 11, 0, 2, 0, 0, 7, 0xD0, 0, 0, 4, 0xB0, 1])
         #expect(enc(.keyFrameRequest) == [4, 0, 0, 0, 0])
         #expect(enc(.rotated(width: 1200, height: 2000)) == [5, 0, 0, 0, 8, 0, 0, 4, 0xB0, 0, 0, 7, 0xD0])
         #expect(enc(.stats(decodeUs: 4000, presentUs: 9000)) == [6, 0, 0, 0, 8, 0, 0, 0x0F, 0xA0, 0, 0, 0x23, 0x28])
@@ -87,6 +87,8 @@ import Testing
         #expect(enc(.monitorState(locked: true, dexOn: false, name: "HDMI"))
             == [8, 0, 0, 0, 7, 1, 0, 4, 0x48, 0x44, 0x4D, 0x49])
         #expect(enc(.monitorState(locked: false, dexOn: true, name: "")) == [8, 0, 0, 0, 3, 2, 0, 0])
+        #expect(enc(.monitorState(locked: true, dexOn: true, name: String(repeating: "m", count: 300)))
+            == [8, 0, 0, 1, 0x2F, 3, 1, 0x2C] + [UInt8](repeating: 0x6D, count: 300))
         #expect(enc(.ended(.decoder)) == [9, 0, 0, 0, 1, 4])
         #expect(enc(.stop) == [10, 0, 0, 0, 0])
     }

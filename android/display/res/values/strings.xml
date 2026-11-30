@@ -3,4 +3,7 @@
     <string name="app_name">UniversalKM Display</string>
     <string name="waiting">Waiting for Mac…</string>
     <string name="no_decoder">This device has no hardware H.264 decoder</string>
+    <string name="monitor_channel">External monitor</string>
+    <string name="monitor_title">Showing the Mac on %1$s</string>
+    <string name="monitor_default_name">the monitor</string>
 </resources>

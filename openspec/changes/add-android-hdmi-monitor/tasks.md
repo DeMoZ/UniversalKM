@@ -28,7 +28,7 @@ Devices: phone Galaxy S10e **SM-G970F** (Android 12, adb over Wi‑Fi `192.168.1
 
 ## 3. Receiver on Android (design D5, D6, D7)
 
-- [ ] 3.1 `core/Protocol.java`: version 2, `SOCKET_MONITOR = "ukm_display_monitor"`, `monitorState(...)`, `ended(reason)`, `STOP` (kind 10) parsed, reasons as constants; `core/MonitorRules.java`: choose the display (size and name match, else the first presentation display; never by a kept id), stream size (cap 2560, same proportions, even sides, halve while the decoder refuses, then the step-down list 2560 × 1600 → 1920 × 1200 → 1280 × 800 while the decoder or the screen's reserve probe cannot be created, with both checks passed in as functions, and `ENDED(decoder)` when none fits), and what to do when the `Presentation` is dismissed (display gone / DeX / recreate after 300 ms, at most 5 in 30 s / `surfaceLost`). Tests in `test/.../CoreTests.java`: bytes equal to the Swift encoder's for the same messages (fixed vectors in both test suites), every rule branch. Verify: `scripts/build-display-apk.sh --test` passes.
+- [x] 3.1 `core/Protocol.java`: version 2, `SOCKET_MONITOR = "ukm_display_monitor"`, `monitorState(...)`, `ended(reason)`, `STOP` (kind 10) parsed, reasons as constants; `core/MonitorRules.java`: choose the display (size and name match, else the first presentation display; never by a kept id), stream size (cap 2560, same proportions, even sides, halve while the decoder refuses, then the step-down list 2560 × 1600 → 1920 × 1200 → 1280 × 800 while the decoder or the screen's reserve probe cannot be created, with both checks passed in as functions, and `ENDED(decoder)` when none fits), and what to do when the `Presentation` is dismissed (display gone / DeX / recreate after 300 ms, at most 5 in 30 s / `surfaceLost`). Tests in `test/.../CoreTests.java`: bytes equal to the Swift encoder's for the same messages (fixed vectors in both test suites), every rule branch. Verify: `scripts/build-display-apk.sh --test` passes.
 - [ ] 3.2 Move the decoding session out of `DisplayActivity` into `StreamSession`, one instance per component (socket name passed in, HELLO, CONFIG/FRAME, output thread, STATS, key frame requests, pause/resume), with no static state shared between instances (D5):
   - each client on its own thread; a new client closes the current one;
   - `STOP` ends the component (the activity `finish()`es);
@@ -36,7 +36,7 @@ Devices: phone Galaxy S10e **SM-G970F** (Android 12, adb over Wi‑Fi `192.168.1
   - the activity finishes on an intent with `--ez stop true` (`onNewIntent`, and in `onCreate` before `setContentView`).
 
   The activity keeps touches and rotation and otherwise behaves as before. Verify: the APK builds; on SM-X115 the picker's Monitor still shows the Mac display, rotation and touches work as in 0.1.20 (executor: screenshots of the tablet with `adb exec-out screencap -p`, touches with `adb shell input tap`); a second client to `ukm_display` replaces the first (two `nc` clients through `adb forward`); `STOP` closes the activity at once.
-- [ ] 3.3 `MonitorService` + `MonitorPresentation` for real (replacing the spike pattern):
+- [x] 3.3 `MonitorService` + `MonitorPresentation` for real (replacing the spike pattern):
   - socket `ukm_display_monitor`, display chosen by the extras, HELLO with the stream size, "Waiting for the Mac…", stop 60 s after the Mac is lost;
   - lock and DeX → `MONITOR_STATE`, a mode change → `ROTATED`, removal → `ENDED(displayRemoved)` and stop;
   - refusals at start as `ENDED`, the Presentation rebuilt by the rules of 3.1, and the notification "Showing the Mac on <name>" (en, ru strings);
@@ -44,7 +44,7 @@ Devices: phone Galaxy S10e **SM-G970F** (Android 12, adb over Wi‑Fi `192.168.1
   - it never finishes or touches `DisplayActivity`, and the activity's `onDestroy` never stops it.
 
   Verify: the APK builds. With a test client (`adb forward` + `nc`, or a debug option of the Mac app), the service answers HELLO with 2560 × 1600 and MONITOR_STATE; `STOP` and `am stopservice` each remove the Presentation and the notification. With `DisplayActivity` running a session, starting and stopping the service leaves the activity's session running without a gap, and finishing the activity leaves the service running (`dumpsys activity services`, `mCurrentLayerStack` not 0). Tell Roman before anything shows on the phone's screen.
-- [ ] 3.4 `android/display/version.properties` 3 / 1.2, rebuild `Resources/ukm-display.apk` and `Resources/ukm-display.version`. Verify: `apksigner verify` passes in the script, versionCode in `aapt2 dump badging` is 3.
+- [x] 3.4 `android/display/version.properties` 3 / 1.2, rebuild `Resources/ukm-display.apk` and `Resources/ukm-display.version`. Verify: `apksigner verify` passes in the script, versionCode in `aapt2 dump badging` is 3.
 
 ## 4. Mac app: sessions, discovery, choice (design D3, D4, D7, D8)
 
