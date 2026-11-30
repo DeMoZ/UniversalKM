@@ -117,13 +117,15 @@ public enum ExternalMonitorStart {
         public var sessionsTotal: Int
         public var failure: Failure?
         public var dexBlockedLine: ExternalMonitor.Line?
+        public var removedLine: ExternalMonitor.Line?
         public var screenRecordingAllowed: Bool
         public var clicked: Bool
         public var now: Date
 
         public init(choiceOn: Bool, monitor: ExternalMonitor?, adbReachable: Bool, adbEpoch: Int = 0,
                     sessionRunning: Bool = false, sessionsTotal: Int = 0, failure: Failure? = nil,
-                    dexBlockedLine: ExternalMonitor.Line? = nil, screenRecordingAllowed: Bool = true,
+                    dexBlockedLine: ExternalMonitor.Line? = nil, removedLine: ExternalMonitor.Line? = nil,
+                    screenRecordingAllowed: Bool = true,
                     clicked: Bool = false, now: Date = Date()) {
             self.choiceOn = choiceOn
             self.monitor = monitor
@@ -133,6 +135,7 @@ public enum ExternalMonitorStart {
             self.sessionsTotal = sessionsTotal
             self.failure = failure
             self.dexBlockedLine = dexBlockedLine
+            self.removedLine = removedLine
             self.screenRecordingAllowed = screenRecordingAllowed
             self.clicked = clicked
             self.now = now
@@ -159,7 +162,7 @@ public enum ExternalMonitorStart {
         guard input.choiceOn, !input.sessionRunning else { return .idle }
         guard input.adbReachable else { return .wait(.noAdb) }
         guard input.sessionsTotal < SecondDisplay.maxSessions else { return .wait(.capReached) }
-        guard let monitor = input.monitor else { return .wait(.noMonitor) }
+        guard let monitor = input.monitor, monitor.line != input.removedLine else { return .wait(.noMonitor) }
         if let blocked = input.dexBlockedLine, blocked == monitor.line { return .wait(.dexOn) }
         if let failure = input.failure, !input.clicked {
             if failure.inRow >= maxFailuresInRow {

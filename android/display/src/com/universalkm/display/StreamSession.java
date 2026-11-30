@@ -110,7 +110,7 @@ final class StreamSession {
             return;
         }
         while (!closing) {
-            host.clientWaiting();
+            if (client == null) host.clientWaiting();
             LocalSocket socket;
             try {
                 socket = server.accept();

@@ -31,6 +31,7 @@
 /// The most a mode may have on a side: the display is created for this so a rotation never exceeds it.
 static const unsigned int kMaxSide = 2560;
 static const unsigned int kVendorID = 0x756B;
+static const unsigned int kExternalMonitorProductID = 0x4844;
 static const double kRefreshRate = 60;
 
 @implementation UKMVirtualDisplay {
@@ -40,7 +41,8 @@ static const double kRefreshRate = 60;
 + (nullable instancetype)displayWithName:(NSString *)name
                                    width:(unsigned int)width
                                   height:(unsigned int)height
-                                  serial:(unsigned int)serial {
+                                  serial:(unsigned int)serial
+                               productID:(unsigned int)productID {
     Class descriptorClass = NSClassFromString(@"CGVirtualDisplayDescriptor");
     Class displayClass = NSClassFromString(@"CGVirtualDisplay");
     if (!descriptorClass || !displayClass || !NSClassFromString(@"CGVirtualDisplaySettings")
@@ -54,7 +56,7 @@ static const double kRefreshRate = 60;
     // About 110 pixels per inch.
     descriptor.sizeInMillimeters = CGSizeMake(width / 110.0 * 25.4, height / 110.0 * 25.4);
     descriptor.vendorID = kVendorID;
-    descriptor.productID = 0x4B44;
+    descriptor.productID = productID;
     descriptor.serialNum = serial;
     [descriptor setDispatchQueue:dispatch_get_main_queue()];
 
@@ -69,6 +71,10 @@ static const double kRefreshRate = 60;
 
 + (BOOL)isVirtualDisplayID:(CGDirectDisplayID)displayID {
     return CGDisplayVendorNumber(displayID) == kVendorID;
+}
+
++ (BOOL)isExternalMonitorDisplayID:(CGDirectDisplayID)displayID {
+    return CGDisplayVendorNumber(displayID) == kVendorID && CGDisplayModelNumber(displayID) == kExternalMonitorProductID;
 }
 
 - (CGDirectDisplayID)displayID {

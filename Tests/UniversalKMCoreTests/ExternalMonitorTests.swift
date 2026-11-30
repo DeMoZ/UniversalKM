@@ -120,6 +120,12 @@ private func monitor(id: Int = 10, name: String = "HDMI Screen", width: Int = 25
         #expect(ExternalMonitorStart.decide(input { $0.failure = failure; $0.clicked = true }) == .start(showAlert: false))
     }
 
+    @Test func removedMonitorWaitsForANewLine() {
+        let line = monitor().line
+        #expect(ExternalMonitorStart.decide(input { $0.removedLine = line }) == .wait(.noMonitor))
+        #expect(ExternalMonitorStart.decide(input { $0.removedLine = line; $0.monitor = monitor(id: 11) }) == .start(showAlert: false))
+    }
+
     @Test func dexWaitsForTheLineToChange() {
         let line = monitor().line
         #expect(ExternalMonitorStart.decide(input { $0.dexBlockedLine = line }) == .wait(.dexOn))

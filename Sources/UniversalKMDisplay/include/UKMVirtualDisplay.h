@@ -14,10 +14,14 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable instancetype)displayWithName:(NSString *)name
                                    width:(unsigned int)width
                                   height:(unsigned int)height
-                                  serial:(unsigned int)serial;
+                                  serial:(unsigned int)serial
+                               productID:(unsigned int)productID;
 
 /// True for a display made by this class (by its vendor number), also from another process.
 + (BOOL)isVirtualDisplayID:(CGDirectDisplayID)displayID;
+
+/// True for a display made by this class for a device's external monitor (product 0x4844).
++ (BOOL)isExternalMonitorDisplayID:(CGDirectDisplayID)displayID;
 
 @property(nonatomic, readonly) CGDirectDisplayID displayID;
 

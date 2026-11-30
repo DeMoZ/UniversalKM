@@ -61,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, ObservableObject {
             self?.updateBatteryBadge()
             self?.fileBrowsers.update(status)
             self?.motionCameras.update(status)
+            self?.secondDisplays.update(status)
             self?.demo?.peersChanged(self?.state.subscribedPeers ?? [])
         }
     }
