@@ -112,7 +112,11 @@ public final class CoreTests {
         check(MonitorRules.endReason(MonitorRules.Dismissed.END_DEX_ON) == Protocol.END_DEX_ON, "reason dexOn");
         check(MonitorRules.endReason(MonitorRules.Dismissed.END_SURFACE_LOST) == Protocol.END_SURFACE_LOST, "reason surfaceLost");
         check(MonitorRules.endReason(MonitorRules.Dismissed.END_DISPLAY_REMOVED) == Protocol.END_DISPLAY_REMOVED, "reason displayRemoved");
-        check(MonitorRules.lostTimeoutPassed(0, 60_000) && !MonitorRules.lostTimeoutPassed(0, 59_999), "60 s after the Mac is lost");
+        check(MonitorRules.peerAllowed(2000) && MonitorRules.peerAllowed(0), "adb's uids are allowed");
+        check(!MonitorRules.peerAllowed(10123) && !MonitorRules.peerAllowed(1000) && !MonitorRules.peerAllowed(-1), "apps are refused");
+        check(MonitorRules.canStartCodec(true, true), "codec starts with a surface");
+        check(!MonitorRules.canStartCodec(false, true) && !MonitorRules.canStartCodec(true, false), "codec waits for the surface");
+        check(!MonitorRules.heartbeatDue(0, 899_999_999L) && MonitorRules.heartbeatDue(0, 900_000_000L), "heartbeat after 0.9 s of silence");
     }
 
     private static byte[] concat(byte[]... parts) {

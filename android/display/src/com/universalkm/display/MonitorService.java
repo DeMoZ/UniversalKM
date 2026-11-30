@@ -19,6 +19,7 @@ import android.media.MediaCodec;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.os.PowerManager;
 import android.util.Log;
 import android.view.Display;
 import android.view.Gravity;
@@ -153,8 +154,6 @@ public class MonitorService extends Service implements StreamSession.Host {
         if (monitorName.isEmpty()) monitorName = chosen.name;
     }
 
-    // MARK: Presentation
-
     private void createPresentation() {
         Display d = displays.getDisplay(displayId);
         if (d == null) {
@@ -229,8 +228,6 @@ public class MonitorService extends Service implements StreamSession.Host {
         });
     }
 
-    // MARK: Ending
-
     private void endWith(int reason) {
         stream.send(Protocol.ended(reason));
         ui.postDelayed(this::stopSelf, 300);
@@ -253,8 +250,6 @@ public class MonitorService extends Service implements StreamSession.Host {
         super.onDestroy();
     }
 
-    // MARK: Phone state
-
     @Override public void onConfigurationChanged(Configuration config) {
         super.onConfigurationChanged(config);
         boolean now = isDexOn(config);
@@ -266,7 +261,8 @@ public class MonitorService extends Service implements StreamSession.Host {
 
     private boolean isLocked() {
         KeyguardManager km = getSystemService(KeyguardManager.class);
-        return km != null && km.isKeyguardLocked();
+        PowerManager pm = getSystemService(PowerManager.class);
+        return (pm != null && !pm.isInteractive()) || (km != null && km.isKeyguardLocked());
     }
 
     private void refreshState() {
@@ -283,8 +279,6 @@ public class MonitorService extends Service implements StreamSession.Host {
             return false;
         }
     }
-
-    // MARK: StreamSession.Host
 
     @Override public Surface surface() {
         return surface;

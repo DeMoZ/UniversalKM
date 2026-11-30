@@ -11,6 +11,7 @@ public final class MonitorRules {
     public static final int MAX_RECREATES = 5;
     public static final long RECREATE_WINDOW_MS = 30_000;
     public static final long LOST_TIMEOUT_MS = 60_000;
+    public static final long HEARTBEAT_NS = 900_000_000L;
 
     public interface SizeCheck {
         boolean ok(int width, int height);
@@ -57,11 +58,6 @@ public final class MonitorRules {
         return new int[] {even(width / 2.0), even(height / 2.0)};
     }
 
-    /**
-     * The stream size for a monitor mode: the mode capped at 2560 on the long side, halved while the decoder
-     * refuses the size, then stepped down 2560, 1920, 1280 (same proportions) while the decoder or the reserve for
-     * the screen's decoder cannot be created. Null when nothing fits: the receiver sends ENDED(decoder).
-     */
     public static int[] streamSize(int modeWidth, int modeHeight, SizeCheck supported, SizeCheck canCreate,
             SizeCheck reserveOk) {
         int[] base = capped(modeWidth, modeHeight);
@@ -113,7 +109,15 @@ public final class MonitorRules {
         }
     }
 
-    public static boolean lostTimeoutPassed(long lostAtMs, long nowMs) {
-        return nowMs - lostAtMs >= LOST_TIMEOUT_MS;
+    public static boolean peerAllowed(int uid) {
+        return uid == 2000 || uid == 0;
+    }
+
+    public static boolean canStartCodec(boolean surfaceReady, boolean haveParameterSets) {
+        return surfaceReady && haveParameterSets;
+    }
+
+    public static boolean heartbeatDue(long lastSentNs, long nowNs) {
+        return nowNs - lastSentNs >= HEARTBEAT_NS;
     }
 }

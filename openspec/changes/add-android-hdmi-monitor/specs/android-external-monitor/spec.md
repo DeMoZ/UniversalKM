@@ -18,8 +18,10 @@ For every Android device reachable through adb, the Mac SHALL notice within 20 s
 - **THEN** its card has no External monitor row
 
 #### Scenario: Device without adb
-- **WHEN** a device is connected only through ChameleonUltra or AOA
+- **WHEN** a device is connected only through ChameleonUltra or AOA, and its External monitor switch is off
 - **THEN** its card has no External monitor row, whatever is plugged into it
+- **WHEN** the same device has its switch on
+- **THEN** its card has the row with the line "The device is not connected through adb." and no display starts
 
 ### Requirement: The switch keeps the user's choice
 The External monitor switch SHALL show the saved choice and SHALL change only when the user clicks it. The choice SHALL be kept per device across unplugging the monitor, losing the connection, failed starts, DeX, phone restarts and app restarts. The real state SHALL be shown as text next to it.

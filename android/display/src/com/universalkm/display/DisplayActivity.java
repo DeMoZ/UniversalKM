@@ -21,9 +21,9 @@ import com.universalkm.display.core.MonitorRules;
 import com.universalkm.display.core.Protocol;
 
 /**
- * The receiver of the Mac's second display (openspec/changes/add-android-second-display, design D4, D5): the
- * device's own screen as a Mac display. Decoding and the socket live in {@link StreamSession}; this activity keeps
- * the surface, the touches and the rotation. It never touches {@link MonitorService}.
+ * The receiver of the Mac's second display (openspec/changes/add-android-second-display, design D4, D5): listens
+ * on a local socket the Mac reaches through {@code adb forward}, decodes its H.264 stream onto a full-screen
+ * surface and sends the touches back. Keeps the screen on, hides the system bars, closes 60 s after the Mac is lost.
  */
 public final class DisplayActivity extends Activity implements SurfaceHolder.Callback, StreamSession.Host {
     static final String EXTRA_STOP = "stop";
@@ -107,8 +107,6 @@ public final class DisplayActivity extends Activity implements SurfaceHolder.Cal
         stream.close();
         super.onDestroy();
     }
-
-    // MARK: StreamSession.Host
 
     @Override public Surface surface() {
         return surface;

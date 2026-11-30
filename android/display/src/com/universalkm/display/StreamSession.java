@@ -9,6 +9,7 @@ import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
 import android.view.Surface;
 
+import com.universalkm.display.core.MonitorRules;
 import com.universalkm.display.core.Protocol;
 
 import java.io.IOException;
@@ -22,7 +23,6 @@ final class StreamSession {
     interface Host {
         Surface surface();
 
-        /** Called before HELLO: {width, height, reason} where reason is 0 or an ENDED reason sent after HELLO. */
         int[] announce();
 
         void clientWaiting();
@@ -124,6 +124,18 @@ final class StreamSession {
                 }
                 break;
             }
+            try {
+                if (!MonitorRules.peerAllowed(socket.getPeerCredentials().getUid())) {
+                    socket.close();
+                    continue;
+                }
+            } catch (IOException e) {
+                try {
+                    socket.close();
+                } catch (IOException ignored) {
+                }
+                continue;
+            }
             Client old = client;
             if (old != null) old.closeAndWait();
             Client next = new Client(socket);
@@ -200,6 +212,7 @@ final class StreamSession {
         private volatile boolean done;
         private boolean needKey = true;
         private boolean live;
+        private volatile long lastSentNs = System.nanoTime();
         private int lastWidth, lastHeight;
         private byte[] lastSets;
 
@@ -224,6 +237,7 @@ final class StreamSession {
             synchronized (writeLock) {
                 try {
                     if (out != null) out.write(message);
+                    lastSentNs = System.nanoTime();
                 } catch (IOException e) {
                     close();
                 }
@@ -273,6 +287,7 @@ final class StreamSession {
                 send(Protocol.hello(announced[0], announced[1], hasHardwareH264()));
                 if (announced[2] != 0) send(Protocol.ended(announced[2]));
                 host.clientHello(announced[2]);
+                startHeartbeat();
                 Protocol.Message m;
                 while (!done && (m = Protocol.read(in)) != null) handle(m);
             } catch (IOException | RuntimeException ignored) {
@@ -288,6 +303,21 @@ final class StreamSession {
                     if (!closing) host.clientWaiting();
                 }
             }
+        }
+
+        private void startHeartbeat() {
+            Thread beat = new Thread(() -> {
+                while (!done) {
+                    try {
+                        Thread.sleep(500);
+                    } catch (InterruptedException e) {
+                        return;
+                    }
+                    if (!done && MonitorRules.heartbeatDue(lastSentNs, System.nanoTime())) send(Protocol.stats(0, 0));
+                }
+            }, "ukm-heartbeat-" + socketName);
+            beat.setDaemon(true);
+            beat.start();
         }
 
         private void handle(Protocol.Message m) throws IOException {
@@ -306,7 +336,7 @@ final class StreamSession {
                 if (lastSets == null || codec != null || done) return;
                 try {
                     startCodec(lastWidth, lastHeight, lastSets);
-                    send(Protocol.keyFrameRequest());
+                    if (codec != null) send(Protocol.keyFrameRequest());
                 } catch (IOException | RuntimeException ignored) {
                 }
             }
@@ -320,7 +350,8 @@ final class StreamSession {
                 stopCodecLocked();
                 Surface target = host.surface();
                 byte[] sps = Protocol.findNal(parameterSets, 7), pps = Protocol.findNal(parameterSets, 8);
-                if (target == null || sps == null || pps == null) throw new IOException("no surface or parameter sets");
+                if (sps == null || pps == null) throw new IOException("no parameter sets");
+                if (!MonitorRules.canStartCodec(target != null, true)) return;
                 MediaCodec c = startDecoder(width, height, target, sps, pps);
                 if (c == null) {
                     send(Protocol.ended(Protocol.END_DECODER));
