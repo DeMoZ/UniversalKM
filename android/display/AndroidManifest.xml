@@ -1,13 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- UniversalKM Display (openspec/changes/add-android-second-display, design D5): the receiver of the Mac's
      second display. The Mac connects through adb forward to a local socket, nothing uses the network; the only permissions
-     are the foreground service and its notification. -->
+     are the foreground service, its notification and a wake lock held while the Mac is connected. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.universalkm.display">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
         android:label="@string/app_name"

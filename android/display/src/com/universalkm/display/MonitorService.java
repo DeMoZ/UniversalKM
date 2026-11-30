@@ -42,7 +42,7 @@ public class MonitorService extends Service implements StreamSession.Host {
     static final String EXTRA_WIDTH = "width", EXTRA_HEIGHT = "height", EXTRA_NAME = "name";
 
     private final Handler ui = new Handler(Looper.getMainLooper());
-    private final StreamSession stream = new StreamSession(Protocol.SOCKET_MONITOR, this);
+    private final StreamSession stream = new StreamSession(this, Protocol.SOCKET_MONITOR, this);
     private final MonitorRules.Recreations recreations = new MonitorRules.Recreations();
     private final Runnable giveUp = this::stopSelf;
     private DisplayManager displays;

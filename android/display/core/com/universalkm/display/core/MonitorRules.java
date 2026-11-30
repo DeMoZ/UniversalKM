@@ -113,8 +113,8 @@ public final class MonitorRules {
         return uid == 2000 || uid == 0;
     }
 
-    public static boolean canStartCodec(boolean surfaceReady, boolean haveParameterSets) {
-        return surfaceReady && haveParameterSets;
+    public static boolean canStartCodec(boolean surfaceReady) {
+        return surfaceReady;
     }
 
     public static boolean heartbeatDue(long lastSentNs, long nowNs) {

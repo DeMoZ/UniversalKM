@@ -1,5 +1,6 @@
 package com.universalkm.display;
 
+import android.content.Context;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
 import android.media.MediaCodecList;
@@ -7,6 +8,7 @@ import android.media.MediaFormat;
 import android.net.LocalServerSocket;
 import android.net.LocalSocket;
 import android.net.LocalSocketAddress;
+import android.os.PowerManager;
 import android.view.Surface;
 
 import com.universalkm.display.core.MonitorRules;
@@ -42,14 +44,31 @@ final class StreamSession {
 
     private final String socketName;
     private final Host host;
+    private final Context context;
+    private PowerManager.WakeLock wakeLock;
     private volatile LocalServerSocket server;
     private Thread acceptor;
     private volatile boolean closing;
     private volatile Client client;
 
-    StreamSession(String socketName, Host host) {
+    StreamSession(Context context, String socketName, Host host) {
+        this.context = context;
         this.socketName = socketName;
         this.host = host;
+    }
+
+    private synchronized void holdWake() {
+        if (wakeLock == null) {
+            PowerManager pm = context.getSystemService(PowerManager.class);
+            if (pm == null) return;
+            wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "universalkm:" + socketName);
+            wakeLock.setReferenceCounted(false);
+        }
+        if (!wakeLock.isHeld()) wakeLock.acquire();
+    }
+
+    private synchronized void releaseWake() {
+        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
     }
 
     static boolean hasHardwareH264() {
@@ -140,6 +159,7 @@ final class StreamSession {
             if (old != null) old.closeAndWait();
             Client next = new Client(socket);
             client = next;
+            holdWake();
             host.clientConnected();
             next.start();
         }
@@ -182,6 +202,7 @@ final class StreamSession {
         closing = true;
         Client c = client;
         if (c != null) c.close();
+        releaseWake();
         Thread t = acceptor;
         if (t == null) return;
         LocalSocket wake = new LocalSocket();
@@ -300,6 +321,7 @@ final class StreamSession {
                 }
                 if (client == this) {
                     client = null;
+                    releaseWake();
                     if (!closing) host.clientWaiting();
                 }
             }
@@ -351,7 +373,7 @@ final class StreamSession {
                 Surface target = host.surface();
                 byte[] sps = Protocol.findNal(parameterSets, 7), pps = Protocol.findNal(parameterSets, 8);
                 if (sps == null || pps == null) throw new IOException("no parameter sets");
-                if (!MonitorRules.canStartCodec(target != null, true)) return;
+                if (!MonitorRules.canStartCodec(target != null)) return;
                 MediaCodec c = startDecoder(width, height, target, sps, pps);
                 if (c == null) {
                     send(Protocol.ended(Protocol.END_DECODER));

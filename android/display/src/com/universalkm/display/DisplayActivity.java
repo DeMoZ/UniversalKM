@@ -33,7 +33,7 @@ public final class DisplayActivity extends Activity implements SurfaceHolder.Cal
     private SurfaceView surfaceView;
     private TextView waiting;
     private volatile Surface surface;
-    private final StreamSession stream = new StreamSession(Protocol.SOCKET, this);
+    private final StreamSession stream = new StreamSession(this, Protocol.SOCKET, this);
     private final Runnable giveUp = this::finish;
 
     @Override protected void onCreate(Bundle state) {
