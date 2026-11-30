@@ -293,3 +293,4 @@
 "%@'s monitor: arrange it in macOS Settings → Displays" = "“%@”의 모니터: macOS 시스템 설정 → 디스플레이에서 배치하십시오";
 "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it." = "기기 자체 화면은 이 Mac의 두 번째 디스플레이입니다. 키보드와 마우스는 보내지 않습니다.";
 "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac." = "키보드와 마우스: 커서가 가장자리를 넘어 기기로 이동합니다. 모니터: 기기 자체 화면이 이 Mac의 두 번째 디스플레이를 표시합니다.";
+"Screen Recording is needed to send the display." = "디스플레이를 보내려면 화면 기록이 필요합니다.";

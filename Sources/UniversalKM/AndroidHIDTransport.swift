@@ -46,12 +46,10 @@ struct AndroidDeviceStatus: Equatable, Sendable, Identifiable {
     var isRestoringWiFi = false
     /// From `dumpsys battery` while adb reaches the device; nil without adb (AOA only).
     var battery: AndroidBattery?
-    /// The first external (presentation) display the device reports now (add-android-hdmi-monitor design D3).
     var externalMonitor: ExternalMonitor?
-    /// The user switched the External monitor on for this device (saved by a click only).
     var isExternalMonitorOn = false
-    /// Counts the times adb came back for this device, so a stuck start can try again (design D4).
     var adbEpoch = 0
+    var monitorPolledAt: TimeInterval = 0
 
     var isAvailable: Bool { hasUSB || hasWiFi || hasADBOverUSB }
 }
@@ -188,6 +186,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
     private var monitors: [String: ExternalMonitor] = [:]
     private var monitorAsked: [String: TimeInterval] = [:]
     private var monitorInFlight: Set<String> = []
+    private var monitorPolledAt: [String: TimeInterval] = [:]
     private var adbEpochs: [String: Int] = [:]
     private var hadAdb: Set<String> = []
 
@@ -758,9 +757,6 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
         }
     }
 
-    // MARK: External monitor (add-android-hdmi-monitor design D3, D4)
-
-    /// The panel's External monitor switch: the choice is saved here and nowhere else.
     func setExternalMonitor(_ on: Bool, peerID: UInt16) {
         queue.async { [self] in
             guard let key = registry.key(for: peerID) else { return }
@@ -778,7 +774,6 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
         return channels.filter { $0.0 == .adbUSB }.map(\.1).min() ?? channels.filter { $0.0 == .wifi }.map(\.1).min()
     }
 
-    /// The display list of each device adb reaches: every 5 s while its switch is on, every 15 s otherwise.
     private func pollMonitors() {
         guard let adb else { return }
         let now = ProcessInfo.processInfo.systemUptime
@@ -807,7 +802,11 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
                 self.monitorInFlight.remove(key)
                 guard result.ok else { return }
                 let monitor = ExternalMonitors.parse(result.output)
-                guard monitor != self.monitors[key] else { return }
+                self.monitorPolledAt[key] = now
+                guard monitor != self.monitors[key] else {
+                    if monitor?.showsMirror == true { self.publish() }
+                    return
+                }
                 if let monitor {
                     self.log.info("monitor on \(key, privacy: .public): \(monitor.name, privacy: .public) \(monitor.width)×\(monitor.height) mirror \(String(describing: monitor.showsMirror), privacy: .public)")
                 } else {
@@ -894,6 +893,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
             device.externalMonitor = sessionTransport(key) != nil ? monitors[key] : nil
             device.isExternalMonitorOn = monitorChoices.contains(key)
             device.adbEpoch = adbEpochs[key] ?? 0
+            device.monitorPolledAt = monitorPolledAt[key] ?? 0
             device.battery = device.adbTransport != nil || device.fileTransport != nil ? batteries[key] : nil
             if status.device(peer)?.fileTransport != device.fileTransport {
                 log.info("files for \(key, privacy: .public): \(device.fileTransport ?? "none", privacy: .public)")

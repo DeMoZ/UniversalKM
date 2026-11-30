@@ -229,13 +229,23 @@ public enum SecondDisplay {
         return min(Int((Double(bitrate(overUSB: overUSB)) * scale).rounded()), maxBitrate)
     }
 
-    public static func bitrates(overUSB: Bool, pixels: [Int]) -> [Int] {
-        let each = pixels.map { bitrate(overUSB: overUSB, pixels: $0) }
-        let budget = overUSB ? usbBudget : wifiBudget
-        let sum = each.reduce(0, +)
-        guard sum > budget else { return each }
-        let factor = Double(budget) / Double(sum)
-        return each.map { Int((Double($0) * factor).rounded(.down)) }
+    public static func bitrates(_ sessions: [(overUSB: Bool, pixels: Int)]) -> [Int] {
+        var result = sessions.map { bitrate(overUSB: $0.overUSB, pixels: $0.pixels) }
+        for usb in [true, false] {
+            let indexes = sessions.indices.filter { sessions[$0].overUSB == usb }
+            let sum = indexes.reduce(0) { $0 + result[$1] }
+            let budget = usb ? usbBudget : wifiBudget
+            guard sum > budget else { continue }
+            let factor = Double(budget) / Double(sum)
+            for index in indexes { result[index] = Int((Double(result[index]) * factor).rounded(.down)) }
+        }
+        return result
+    }
+
+    public static let receiverSilence: TimeInterval = 3
+
+    public static func receiverSilent(lastReceived: TimeInterval, now: TimeInterval) -> Bool {
+        now - lastReceived >= receiverSilence
     }
 
     // MARK: Touch → mouse

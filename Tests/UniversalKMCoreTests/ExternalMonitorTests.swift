@@ -195,3 +195,100 @@ private func monitor(id: Int = 10, name: String = "HDMI Screen", width: Int = 25
         #expect(ExternalMonitorNote.pickerLine(capReached: false, updated: false, decoderEnded: false) == nil)
     }
 }
+
+private func observe(_ watch: inout MirrorWatch, pollStartedAt: TimeInterval, showsMirror: Bool?, locked: Bool) -> Bool {
+    watch.observe(pollStartedAt: pollStartedAt, showsMirror: showsMirror, locked: locked)
+}
+
+private func reached(_ restarts: inout UpdateRestarts, peer: UInt16, kind: DisplayKind) -> UpdateRestarts.Entry? {
+    restarts.reachedRunning(peer: peer, kind: kind)
+}
+
+@Suite struct MirrorWatchTests {
+    @Test func needsTwoPollsInARow() {
+        var watch = MirrorWatch(runningSince: 100)
+        #expect(!observe(&watch, pollStartedAt: 105, showsMirror: true, locked: false))
+        #expect(observe(&watch, pollStartedAt: 110, showsMirror: true, locked: false))
+    }
+
+    @Test func samePollCountsOnce() {
+        var watch = MirrorWatch(runningSince: 100)
+        #expect(!observe(&watch, pollStartedAt: 105, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 105, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 105, showsMirror: true, locked: false))
+    }
+
+    @Test func pollsFromBeforeRunningAreIgnored() {
+        var watch = MirrorWatch(runningSince: 100)
+        #expect(!observe(&watch, pollStartedAt: 99, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 100, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 101, showsMirror: true, locked: false))
+    }
+
+    @Test func aGoodPollOrLockResetsTheCount() {
+        var watch = MirrorWatch(runningSince: 0)
+        #expect(!observe(&watch, pollStartedAt: 5, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 10, showsMirror: false, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 15, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 20, showsMirror: true, locked: true))
+        #expect(!observe(&watch, pollStartedAt: 25, showsMirror: true, locked: false))
+        #expect(observe(&watch, pollStartedAt: 30, showsMirror: true, locked: false))
+        #expect(!observe(&watch, pollStartedAt: 35, showsMirror: nil, locked: false))
+    }
+}
+
+@Suite struct UpdateRestartsTests {
+    @Test func screenRestartsWhenTheInstallerRuns() {
+        var restarts = UpdateRestarts()
+        restarts.mark(peer: 1, name: "Phone", kind: .screen)
+        #expect(reached(&restarts, peer: 1, kind: .screen) == nil)
+        let entry = reached(&restarts, peer: 1, kind: .external)
+        #expect(entry?.kinds == [.screen])
+        #expect(entry?.name == "Phone")
+        #expect(reached(&restarts, peer: 1, kind: .external) == nil)
+    }
+
+    @Test func aFailedInstallerDropsTheRestart() {
+        var restarts = UpdateRestarts()
+        restarts.mark(peer: 1, name: "Phone", kind: .screen)
+        restarts.installerEnded(peer: 1)
+        #expect(reached(&restarts, peer: 1, kind: .external) == nil)
+    }
+
+    @Test func aUserActionCancelsOnlyThatKind() {
+        var restarts = UpdateRestarts()
+        restarts.mark(peer: 1, name: "Phone", kind: .screen)
+        restarts.mark(peer: 1, name: "Phone", kind: .external)
+        restarts.cancel(peer: 1, kind: .screen)
+        #expect(restarts.entries[1]?.kinds == [.external])
+        restarts.cancel(peer: 1, kind: .external)
+        #expect(restarts.entries.isEmpty)
+        restarts.cancel(peer: 2, kind: .screen)
+        #expect(restarts.entries.isEmpty)
+    }
+
+    @Test func devicesAreIndependent() {
+        var restarts = UpdateRestarts()
+        restarts.mark(peer: 1, name: "A", kind: .screen)
+        restarts.installerEnded(peer: 2)
+        #expect(reached(&restarts, peer: 1, kind: .external)?.name == "A")
+    }
+}
+
+@Suite struct StaleMonitorMarksTests {
+    private func monitor(id: Int) -> ExternalMonitor {
+        ExternalMonitor(displayId: id, name: "HDMI", width: 2560, height: 1600, refreshHz: 60, modes: [], showsMirror: false)
+    }
+
+    @Test func keptWhileTheSameMonitorIsReported() {
+        let m = monitor(id: 9)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: m) == m.line)
+    }
+
+    @Test func clearedWhenNoMonitorOrAnotherLine() {
+        let m = monitor(id: 9)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: nil) == nil)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: monitor(id: 10)) == nil)
+        #expect(ExternalMonitorStart.retained(nil, monitor: m) == nil)
+    }
+}

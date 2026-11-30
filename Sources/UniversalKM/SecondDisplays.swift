@@ -4,15 +4,11 @@ import SwiftUI
 import UniversalKMCore
 
 struct MonitorTarget: Hashable, Sendable {
-    enum Kind: Hashable, Sendable { case screen, external }
+    typealias Kind = DisplayKind
     var peer: UInt16
     var kind: Kind
 }
 
-/// The Mac displays that run on Android devices right now (add-android-second-display D8, add-android-hdmi-monitor
-/// D2, D4, D8): one per target, the device's own screen (picker) and its external monitor (switch), at most
-/// `SecondDisplay.maxSessions` in all. The two never end, restart or wait for each other's session; the only shared
-/// things are the receiver update and the Wi‑Fi bitrate budget of the device.
 @MainActor
 final class SecondDisplays: ObservableObject {
     enum State: Equatable {
@@ -33,11 +29,10 @@ final class SecondDisplays: ObservableObject {
     @Published private(set) var capBlocked: Set<UInt16> = []
     private var sessions: [MonitorTarget: SecondDisplaySession] = [:]
     private var clickStart: Set<UInt16> = []
-    private var alertWanted: Set<MonitorTarget> = []
-    private var mirrorTicks: [UInt16: Int] = [:]
+    private var mirrorWatches: [UInt16: MirrorWatch] = [:]
     private var receiverLocks: Set<UInt16> = []
     private var receiverWaiters: [UInt16: [CheckedContinuation<Void, Never>]] = [:]
-    private var restartAfterUpdate: [UInt16: (name: String, kinds: Set<MonitorTarget.Kind>)] = [:]
+    private var restarts = UpdateRestarts()
     private var timer: Timer?
     private let cameras: MotionCameras
     private let layout: AppStateManager
@@ -52,10 +47,6 @@ final class SecondDisplays: ObservableObject {
             Task { @MainActor in self?.tick() }
         }
     }
-
-    var sessionCount: Int { sessions.count }
-
-    // MARK: The device's own screen (the picker)
 
     func isOn(_ peer: UInt16) -> Bool { sessions[MonitorTarget(peer: peer, kind: .screen)] != nil }
 
@@ -87,6 +78,8 @@ final class SecondDisplays: ObservableObject {
 
     func set(_ on: Bool, peer: UInt16, name: String) {
         let target = MonitorTarget(peer: peer, kind: .screen)
+        restarts.cancel(peer: peer, kind: .screen)
+        updated.remove(target)
         if !on {
             sessions[target]?.stop()
             return
@@ -97,6 +90,7 @@ final class SecondDisplays: ObservableObject {
 
     private func startScreen(peer: UInt16, name: String, byClick: Bool) {
         let target = MonitorTarget(peer: peer, kind: .screen)
+        guard sessions[target] == nil else { return }
         guard sessions.count < SecondDisplay.maxSessions else {
             capBlocked.insert(peer)
             return
@@ -113,17 +107,17 @@ final class SecondDisplays: ObservableObject {
         host.rect = { layout.layout(forPeer: peer)?.rect }
         host.deviceScreen = { width, height in layout.deviceReportedScreen(peer: peer, width: width, height: height) }
         let session = SecondDisplaySession(adb: adb, transport: transport, name: name, serial: UInt32(peer) + 1,
-                                           kind: .screen, host: host)
-        attach(session, target: target, byClick: byClick)
+                                           kind: .screen, userClicked: byClick, host: host)
+        attach(session, target: target)
         layout.setMonitor(true, peer: peer)
         session.start()
     }
 
-    // MARK: The external monitor (the switch)
-
     func setExternal(_ on: Bool, peer: UInt16) {
         layout.android.setExternalMonitor(on, peerID: peer)
         let target = MonitorTarget(peer: peer, kind: .external)
+        restarts.cancel(peer: peer, kind: .external)
+        updated.remove(target)
         if on {
             clickStart.insert(peer)
             failures[peer] = nil
@@ -170,9 +164,9 @@ final class SecondDisplays: ObservableObject {
         failureTexts[peer] = nil
         let name = layout.arrangement.devices.first { $0.hostPeerID == peer }?.displayName ?? status.name
         let session = SecondDisplaySession(adb: adb, transport: transport, name: name, serial: UInt32(peer) + 1,
-                                           kind: .external, monitor: monitor, host: hostCallbacks(peer: peer, kind: .external))
-        if showAlert { alertWanted.insert(target) }
-        attach(session, target: target, byClick: showAlert)
+                                           kind: .external, monitor: monitor, userClicked: showAlert,
+                                           host: hostCallbacks(peer: peer, kind: .external))
+        attach(session, target: target)
         session.onMonitorState = { [weak self] isLocked, _, _ in self?.locked[peer] = isLocked }
         session.start()
     }
@@ -204,37 +198,46 @@ final class SecondDisplays: ObservableObject {
         return ExternalMonitorNote.make(input)
     }
 
-    // MARK: Sessions
-
-    private func attach(_ session: SecondDisplaySession, target: MonitorTarget, byClick: Bool) {
+    private func attach(_ session: SecondDisplaySession, target: MonitorTarget) {
         sessions[target] = session
         states[target] = .starting(String(localized: "Starting…"))
-        session.onPhase = { [weak self] phase in
-            guard let self else { return }
+        session.onPhase = { [weak self, weak session] phase in
+            guard let self, let session, self.sessions[target] === session else { return }
             switch phase {
             case let .starting(text):
                 self.states[target] = .starting(text)
             case .running:
                 self.states[target] = .running
                 self.updated.remove(target)
-                if target.kind == .external { self.failures[target.peer] = nil }
+                if target.kind == .external {
+                    self.failures[target.peer] = nil
+                    self.mirrorWatches[target.peer] = MirrorWatch(runningSince: ProcessInfo.processInfo.systemUptime)
+                }
                 self.applyBitrates(peer: target.peer)
                 self.restartEnded(peer: target.peer, after: target)
             }
         }
-        session.onEnd = { [weak self] end in self?.ended(target, end) }
+        session.onResized = { [weak self, weak session] in
+            guard let self, let session, self.sessions[target] === session else { return }
+            self.objectWillChange.send()
+            self.applyBitrates(peer: target.peer)
+        }
+        session.onEnd = { [weak self, weak session] end in
+            guard let self, let session, self.sessions[target] === session else { return }
+            self.ended(target, end)
+        }
     }
 
     private func ended(_ target: MonitorTarget, _ end: SecondDisplaySession.End) {
         let peer = target.peer
         logger.info("display \(target.kind == .screen ? "screen" : "external", privacy: .public) ended: \(end.message ?? (end.updated ? "updated" : "stopped"), privacy: .public)")
+        let reachedRunning = states[target] == .running
         sessions[target] = nil
         states[target] = nil
         if target.kind == .screen { layout.setMonitor(false, peer: peer) }
         errors[target] = end.message
-        let wantsAlert = alertWanted.remove(target) != nil
-        if end.needsScreenRecording, wantsAlert || target.kind == .screen { Self.askForScreenRecording() }
-        if end.updated { updated.insert(target) }
+        if !reachedRunning, !end.updated { restarts.installerEnded(peer: peer) }
+        if end.updated { updated.insert(target) } else { updated.remove(target) }
         switch target.kind {
         case .screen:
             if end.reason == .decoder { decoderEnded.insert(peer) }
@@ -246,7 +249,7 @@ final class SecondDisplays: ObservableObject {
 
     private func externalEnded(_ peer: UInt16, _ end: SecondDisplaySession.End) {
         locked[peer] = nil
-        mirrorTicks[peer] = nil
+        mirrorWatches[peer] = nil
         guard !end.byUser, !end.updated else { return }
         let line = statuses[peer]?.externalMonitor?.line
         if end.needsScreenRecording { return }
@@ -275,8 +278,6 @@ final class SecondDisplays: ObservableObject {
         return host
     }
 
-    // MARK: Receiver update (one at a time per device)
-
     private func acquireReceiver(_ peer: UInt16) async {
         guard receiverLocks.contains(peer) else {
             receiverLocks.insert(peer)
@@ -300,22 +301,17 @@ final class SecondDisplays: ObservableObject {
         let other = MonitorTarget(peer: peer, kind: otherKind)
         guard let session = sessions[other] else { return }
         let name = layout.arrangement.devices.first { $0.hostPeerID == peer }?.displayName ?? statuses[peer]?.name ?? ""
-        var entry = restartAfterUpdate[peer] ?? (name, [])
-        entry.kinds.insert(otherKind)
-        restartAfterUpdate[peer] = entry
+        restarts.mark(peer: peer, name: name, kind: otherKind)
         session.endForUpdate()
         for _ in 0..<40 where sessions[other] != nil { try? await Task.sleep(nanoseconds: 100_000_000) }
     }
 
     private func restartEnded(peer: UInt16, after target: MonitorTarget) {
-        guard let entry = restartAfterUpdate[peer], entry.kinds.contains(where: { $0 != target.kind }) else { return }
-        restartAfterUpdate[peer] = nil
+        guard let entry = restarts.reachedRunning(peer: peer, kind: target.kind) else { return }
         if entry.kinds.contains(.screen), target.kind != .screen {
             startScreen(peer: peer, name: entry.name, byClick: false)
         }
     }
-
-    // MARK: Bitrate budget of one device (design D7)
 
     private func applyBitrates(peer: UInt16) {
         let running = [MonitorTarget.Kind.screen, .external].compactMap { kind -> SecondDisplaySession? in
@@ -323,8 +319,8 @@ final class SecondDisplays: ObservableObject {
                   session.pixels > 0 else { return nil }
             return session
         }
-        guard let first = running.first else { return }
-        let rates = SecondDisplay.bitrates(overUSB: first.overUSB, pixels: running.map(\.pixels))
+        guard !running.isEmpty else { return }
+        let rates = SecondDisplay.bitrates(running.map { (overUSB: $0.overUSB, pixels: $0.pixels) })
         for (session, rate) in zip(running, rates) { session.setBitrate(rate) }
         if running.count > 1 {
             logger.info("display: bitrates \(rates.map { String(format: "%.1f", Double($0) / 1e6) }.joined(separator: " + "), privacy: .public) Mbit/s")
@@ -333,46 +329,41 @@ final class SecondDisplays: ObservableObject {
 
     private let logger = Logger(subsystem: "com.universalkm.UniversalKM", category: "display")
 
-    // MARK: Following the devices
-
     func update(_ status: AndroidStatus) {
         statuses = Dictionary(uniqueKeysWithValues: status.devices.map { ($0.peerID, $0) })
-        for peer in statuses.keys { evaluate(peer) }
+        for (peer, device) in statuses {
+            removed[peer] = ExternalMonitorStart.retained(removed[peer], monitor: device.externalMonitor)
+            dexBlocked[peer] = ExternalMonitorStart.retained(dexBlocked[peer], monitor: device.externalMonitor)
+            checkMirror(peer)
+            evaluate(peer)
+        }
     }
 
     private func tick() {
-        for peer in statuses.keys {
-            evaluate(peer)
-            checkMirror(peer)
-        }
+        for peer in statuses.keys { evaluate(peer) }
     }
 
     private func checkMirror(_ peer: UInt16) {
         let target = MonitorTarget(peer: peer, kind: .external)
-        guard states[target] == .running, statuses[peer]?.externalMonitor?.showsMirror == true else {
-            mirrorTicks[peer] = nil
-            return
-        }
-        let count = (mirrorTicks[peer] ?? 0) + 1
-        mirrorTicks[peer] = count
-        if count >= 2 { sessions[target]?.endForMirror() }
+        guard states[target] == .running, var watch = mirrorWatches[peer], let status = statuses[peer] else { return }
+        let end = watch.observe(pollStartedAt: status.monitorPolledAt, showsMirror: status.externalMonitor?.showsMirror,
+                                locked: locked[peer] ?? false)
+        mirrorWatches[peer] = watch
+        if end { sessions[target]?.endForMirror() }
     }
 
     func stopAll() {
         timer?.invalidate()
-        for session in sessions.values { session.stop() }
-    }
-
-    private static func askForScreenRecording() {
-        NSApp.activate()
-        let alert = NSAlert()
-        alert.messageText = String(localized: "Screen Recording is needed")
-        alert.informativeText = String(localized: "UniversalKM takes the picture of the virtual display and sends it to the device. Allow it in System Settings → Privacy & Security → Screen Recording, then turn the monitor on again.")
-        alert.addButton(withTitle: String(localized: "Open Settings"))
-        alert.addButton(withTitle: String(localized: "Cancel"))
-        if alert.runModal() == .alertFirstButtonReturn,
-           let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
-            NSWorkspace.shared.open(url)
+        let active = Array(sessions.values)
+        let commands = active.flatMap { $0.beginTerminate() }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.15))
+        for session in active { session.endTerminate() }
+        guard let adb = cameras.adb, !commands.isEmpty else { return }
+        let group = DispatchGroup()
+        for command in commands {
+            group.enter()
+            adb.run(command, timeout: 1.0, on: .global()) { _ in group.leave() }
         }
+        _ = group.wait(timeout: .now() + 1.1)
     }
 }

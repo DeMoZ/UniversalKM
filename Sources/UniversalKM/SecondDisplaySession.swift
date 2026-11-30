@@ -35,6 +35,7 @@ final class SecondDisplaySession {
     var onPhase: ((Phase) -> Void)?
     var onEnd: ((End) -> Void)?
     var onMonitorState: ((_ locked: Bool, _ dexOn: Bool, _ name: String) -> Void)?
+    var onResized: (() -> Void)?
 
     private let adb: ADBClient
     private let transport: String
@@ -53,7 +54,15 @@ final class SecondDisplaySession {
     private var encoder: DisplayEncoder?
     private var idleTimer: Timer?
     private var stopped = false
+    private var released = false
+    private var startedOnDevice = false
+    private var gotMonitorState = false
+    private var lastReceived: TimeInterval = 0
+    private var watchdog: Timer?
     private var connectionLost = false
+    private let userClicked: Bool
+
+    private struct Cancelled: Error {}
     /// Pixels of the picture and size in points of the display now (design D9).
     private var currentSize = (width: 0, height: 0)
     private var currentLogical = (width: 0, height: 0)
@@ -79,8 +88,9 @@ final class SecondDisplaySession {
     }
 
     init(adb: ADBClient, transport: String, name: String, serial: UInt32, kind: MonitorTarget.Kind = .screen,
-         monitor: ExternalMonitor? = nil, host: Host) {
+         monitor: ExternalMonitor? = nil, userClicked: Bool = false, host: Host) {
         self.host = host
+        self.userClicked = userClicked
         self.adb = adb
         self.transport = transport
         self.name = name
@@ -115,7 +125,17 @@ final class SecondDisplaySession {
             } catch {
                 self?.finish(error)
             }
+            await self?.releaseAfterStop()
         }
+    }
+
+    private func releaseAfterStop() async {
+        guard stopped, released else { return }
+        await releaseDevice(stopSent: false)
+    }
+
+    private func checkpoint() throws {
+        if stopped { throw Cancelled() }
     }
 
     /// The user turned the monitor off.
@@ -133,53 +153,67 @@ final class SecondDisplaySession {
     private func run() async throws {
         // 1. The right to record the screen.
         guard CGPreflightScreenCaptureAccess() else {
-            _ = CGRequestScreenCaptureAccess()
+            if userClicked { _ = CGRequestScreenCaptureAccess() }
             throw Failure(message: String(localized: "Screen Recording is needed to send the display to the device."),
                           needsScreenRecording: true)
         }
         // 2. The receiver on the device.
         phase(String(localized: "Preparing the device…"))
         try await ensureReceiver()
+        try checkpoint()
         // 3. Start it and connect.
         let started: ADBClient.Result
         switch kind {
         case .screen:
+            startedOnDevice = true
             started = await adbRun(["-s", transport, "shell", "am", "start", "-n", SecondDisplay.activity])
         case .external:
-            guard let monitor else { throw Failure(message: String(localized: "The device sees no monitor.")) }
+            guard let monitor else { throw Failure(message: Self.text(for: .noDisplay, kind: kind)) }
+            startedOnDevice = true
             let quoted = "'" + monitor.name.replacingOccurrences(of: "'", with: "") + "'"
             started = await adbRun(["-s", transport, "shell", "am", "start-foreground-service", "-n",
                                     SecondDisplay.monitorService, "--ei", "width", String(monitor.width), "--ei", "height",
                                     String(monitor.height), "--es", "name", quoted])
+            try checkpoint()
             _ = await adbRun(["-s", transport, "shell", "pm", "grant", SecondDisplay.packageName,
                               "android.permission.POST_NOTIFICATIONS"])
         }
+        try checkpoint()
         guard started.ok, !started.output.contains("Error") else {
             throw Failure(message: String(localized: "The receiver did not start on the device. Unlock it and try again."))
         }
         phase(String(localized: "Connecting…"))
         await removeStaleForwards()
+        try checkpoint()
         let forward = await adbRun(["-s", transport, "forward", "tcp:0", socketAddress])
         guard forward.ok, let port = Int(forward.output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            try checkpoint()
             throw Failure(message: forward.error.trimmingCharacters(in: .whitespacesAndNewlines))
         }
         self.port = port
+        try checkpoint()
         let hello = try await handshake(port: port)
+        try checkpoint()
         guard hello.version == SecondDisplay.protocolVersion else {
             throw Failure(message: String(localized: "The receiver on the device is not compatible. Try again to update it."))
         }
         for message in hello.rest { handle(message) }
-        guard !stopped else { return }
+        try checkpoint()
         guard hello.hardwareH264 else {
             throw Failure(message: String(localized: "This device has no hardware H.264 decoder, it cannot be a monitor."))
         }
-        guard !stopped else { return }
+        if kind == .external {
+            for _ in 0..<30 where !gotMonitorState && !stopped { try await Task.sleep(nanoseconds: 100_000_000) }
+            try checkpoint()
+            guard gotMonitorState else {
+                throw Failure(message: String(localized: "The receiver on the device does not answer."))
+            }
+        }
         // 4. The virtual display, its capture and the encoder.
         phase(String(localized: "Creating the display…"))
         deviceSize = (hello.width, hello.height)
         if kind == .screen { host.deviceScreen(hello.width, hello.height) }
         let size = SecondDisplay.displaySize(forDevice: hello.width, hello.height)
-        streamSize = size
         let logical = logicalSize(pixels: size)
         let displayName = kind == .screen ? "UniversalKM · \(name)" : "UniversalKM · \(name) · HDMI"
         guard let virtual = UKMVirtualDisplay(name: displayName, width: UInt32(logical.width), height: UInt32(logical.height),
@@ -190,9 +224,22 @@ final class SecondDisplaySession {
         currentLogical = logical
         place()
         try await startPipeline(virtual, size: size)
-        guard !stopped else { return }
+        try checkpoint()
         log.info("display: \(self.name, privacy: .public) \(logical.width)x\(logical.height) pt, \(size.width)x\(size.height) px on \(self.transport, privacy: .public)")
+        startWatchdog()
         onPhase?(.running)
+    }
+
+    private func startWatchdog() {
+        watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.stopped else { return }
+                if SecondDisplay.receiverSilent(lastReceived: self.lastReceived, now: ProcessInfo.processInfo.systemUptime) {
+                    self.connectionLost = true
+                    self.finish(Failure(message: String(localized: "The connection to the device was lost.")))
+                }
+            }
+        }
     }
 
     // MARK: Capture and encoder (restarted when the device turns)
@@ -202,6 +249,7 @@ final class SecondDisplaySession {
         let encoder = try makeEncoder(width: size.width, height: size.height)
         self.encoder = encoder
         currentSize = size
+        streamSize = size
         gesture = SecondDisplay.Gesture(displayWidth: size.width, displayHeight: size.height)
         let capture = DisplayCapture(displayID: virtual.displayID, width: size.width, height: size.height,
                                      onFrame: { [weak encoder] buffer, pts in encoder?.encode(buffer, pts: pts) },
@@ -216,6 +264,10 @@ final class SecondDisplaySession {
         } catch {
             throw Failure(message: String(localized: "Screen capture did not start: \(error.localizedDescription)"),
                           needsScreenRecording: !CGPreflightScreenCaptureAccess())
+        }
+        if stopped {
+            await capture.stop()
+            throw Cancelled()
         }
         idleTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak encoder] _ in
             encoder?.repeatIfIdle()
@@ -263,7 +315,7 @@ final class SecondDisplaySession {
     private func rotated(toDeviceWidth width: Int, _ height: Int) {
         guard width > 0, height > 0, width != deviceSize.width || height != deviceSize.height else { return }
         deviceSize = (width, height)
-        if kind == .screen { host.deviceScreen(width, height) } // the layout turns the rectangle; it calls layoutChanged()
+        if kind == .screen { host.deviceScreen(width, height) }
         retarget()
     }
 
@@ -298,6 +350,7 @@ final class SecondDisplaySession {
                     self.place()
                     do {
                         try await self.startPipeline(virtual, size: pixels)
+                        self.onResized?()
                         self.log.info("display: now \(logical.width)x\(logical.height) pt, \(pixels.width)x\(pixels.height) px")
                     } catch {
                         self.finish(error)
@@ -365,14 +418,15 @@ final class SecondDisplaySession {
         }
         await host.acquireReceiver()
         defer { host.releaseReceiver() }
-        guard !stopped else { return }
+        try checkpoint()
         let check = await adbRun(["-s", transport, "shell", "dumpsys package \(SecondDisplay.packageName) | grep versionCode"])
         if let installed = Self.installedVersion(check.output), installed >= bundled.version { return }
         await host.endOtherForUpdate()
-        guard !stopped else { return }
+        try checkpoint()
         phase(String(localized: "Installing the receiver on the device…"))
         _ = await adbRun(["-s", transport, "shell", "am", "force-stop", SecondDisplay.packageName])
         let result = await adbRun(["-s", transport, "install", "-r", bundled.apk.path], timeout: 180)
+        try checkpoint()
         let text = result.output + result.error
         guard result.ok, text.contains("Success") else {
             let line = text.split(whereSeparator: \.isNewline).last { $0.contains("Failure") || $0.contains("error") }
@@ -457,7 +511,12 @@ final class SecondDisplaySession {
                 c.start(queue: .main)
             }
             if let hello {
+                if stopped {
+                    c.cancel()
+                    throw Cancelled()
+                }
                 connection = c
+                lastReceived = ProcessInfo.processInfo.systemUptime
                 parser = SecondDisplay.Parser()
                 link.attach(c)
                 c.stateUpdateHandler = { [weak self] state in
@@ -482,6 +541,7 @@ final class SecondDisplaySession {
             MainActor.assumeIsolated {
                 guard let self, self.connection === c, !self.stopped else { return }
                 if let data, !data.isEmpty {
+                    self.lastReceived = ProcessInfo.processInfo.systemUptime
                     do {
                         for message in try self.parser.append(data) { self.handle(message) }
                     } catch {
@@ -504,10 +564,12 @@ final class SecondDisplaySession {
         case .keyFrameRequest:
             encoder?.forceKeyFrame()
         case let .stats(decodeUs, presentUs):
+            guard decodeUs > 0 || presentUs > 0 else { break }
             log.info("display: device decode \(decodeUs) µs, present \(presentUs) µs")
         case let .rotated(width, height):
             rotated(toDeviceWidth: width, height)
         case let .monitorState(locked, dexOn, name):
+            gotMonitorState = true
             onMonitorState?(locked, dexOn, name)
         case let .ended(reason):
             finish(Failure(message: Self.text(for: reason, kind: kind), reason: reason))
@@ -542,6 +604,8 @@ final class SecondDisplaySession {
         task?.cancel()
         idleTimer?.invalidate()
         idleTimer = nil
+        watchdog?.invalidate()
+        watchdog = nil
         let stopSent = connection != nil && !connectionLost
         if stopSent { link.send(.stop) }
         link.attach(nil)
@@ -553,40 +617,69 @@ final class SecondDisplaySession {
         self.capture = nil
         let virtual = display
         display = nil
-        let port = self.port
-        let transport = self.transport
-        let adb = self.adb
-        let kind = self.kind
+        let failure = error as? Failure
+        let message = error.map { failure?.message ?? $0.localizedDescription }
+        var end = SecondDisplaySession.End(message: message, needsScreenRecording: failure?.needsScreenRecording ?? false,
+                                           reason: failure?.reason, mirror: failure?.mirror ?? false,
+                                           updated: failure?.updated ?? false)
+        if end.updated { end.message = nil }
         Task { @MainActor [weak self] in
             // The display goes after its capture has stopped.
             await capture?.stop()
             virtual?.invalidate()
             if stopSent { try? await Task.sleep(nanoseconds: 150_000_000) }
             closing?.cancel()
-            if let port { adb.run(["-s", transport, "forward", "--remove", "tcp:\(port)"], on: .main) { _ in } }
-            switch kind {
-            case .external:
-                adb.run(["-s", transport, "shell", "am", "stopservice", "-n", SecondDisplay.monitorService], on: .main) { _ in }
-            case .screen:
-                if !stopSent {
-                    let list = await withCheckedContinuation { continuation in
-                        adb.run(["-s", transport, "shell", "dumpsys activity activities | grep DisplayActivity"], on: .main) {
-                            continuation.resume(returning: $0)
-                        }
-                    }
-                    if list.ok, list.output.contains("DisplayActivity") {
-                        adb.run(["-s", transport, "shell", "am", "start", "-n", SecondDisplay.activity, "--ez", "stop", "true"],
-                                on: .main) { _ in }
-                    }
-                }
-            }
-            let failure = error as? Failure
-            let message = error.map { failure?.message ?? $0.localizedDescription }
-            var end = SecondDisplaySession.End(message: message, needsScreenRecording: failure?.needsScreenRecording ?? false,
-                                               reason: failure?.reason, mirror: failure?.mirror ?? false,
-                                               updated: failure?.updated ?? false)
-            if end.updated { end.message = nil }
-            self?.onEnd?(end)
+            guard let self else { return }
+            self.released = true
+            Task { @MainActor in await self.releaseDevice(stopSent: stopSent) }
+            self.onEnd?(end)
         }
+    }
+
+    private func releaseDevice(stopSent: Bool) async {
+        let port = self.port
+        self.port = nil
+        let started = startedOnDevice
+        startedOnDevice = false
+        if let port { _ = await adbRun(["-s", transport, "forward", "--remove", "tcp:\(port)"]) }
+        guard started else { return }
+        switch kind {
+        case .external:
+            _ = await adbRun(["-s", transport, "shell", "am", "stopservice", "-n", SecondDisplay.monitorService])
+        case .screen:
+            guard !stopSent else { return }
+            let list = await adbRun(["-s", transport, "shell", "dumpsys activity activities | grep DisplayActivity"])
+            if list.ok, list.output.contains("DisplayActivity") {
+                _ = await adbRun(["-s", transport, "shell", "am", "start", "-n", SecondDisplay.activity, "--ez", "stop", "true"])
+            }
+        }
+    }
+
+    func beginTerminate() -> [[String]] {
+        guard !stopped else { return [] }
+        stopped = true
+        injector.finish()
+        task?.cancel()
+        idleTimer?.invalidate()
+        watchdog?.invalidate()
+        encoder?.invalidate()
+        let stopSent = connection != nil && !connectionLost
+        if stopSent { link.send(.stop) }
+        var commands: [[String]] = []
+        if let port { commands.append(["-s", transport, "forward", "--remove", "tcp:\(port)"]) }
+        if startedOnDevice {
+            if kind == .external {
+                commands.append(["-s", transport, "shell", "am", "stopservice", "-n", SecondDisplay.monitorService])
+            } else if !stopSent {
+                commands.append(["-s", transport, "shell", "am", "start", "-n", SecondDisplay.activity, "--ez", "stop", "true"])
+            }
+        }
+        return commands
+    }
+
+    func endTerminate() {
+        link.attach(nil)
+        connection?.cancel()
+        connection = nil
     }
 }

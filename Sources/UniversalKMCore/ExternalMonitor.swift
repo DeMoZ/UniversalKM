@@ -1,5 +1,9 @@
 import Foundation
 
+public enum DisplayKind: Hashable, Sendable {
+    case screen, external
+}
+
 public struct ExternalMonitor: Equatable, Sendable {
     public struct Mode: Equatable, Sendable {
         public var id: Int
@@ -90,7 +94,66 @@ public enum ExternalMonitors {
     }
 }
 
+public struct MirrorWatch: Equatable, Sendable {
+    public static let pollsNeeded = 2
+    private var lastPoll: TimeInterval
+    private var count = 0
+
+    public init(runningSince: TimeInterval) {
+        lastPoll = runningSince
+    }
+
+    public mutating func observe(pollStartedAt poll: TimeInterval, showsMirror: Bool?, locked: Bool) -> Bool {
+        guard poll > lastPoll else { return false }
+        lastPoll = poll
+        guard !locked, showsMirror == true else {
+            count = 0
+            return false
+        }
+        count += 1
+        return count >= Self.pollsNeeded
+    }
+}
+
+public struct UpdateRestarts: Equatable, Sendable {
+    public struct Entry: Equatable, Sendable {
+        public var name: String
+        public var kinds: Set<DisplayKind>
+    }
+
+    public private(set) var entries: [UInt16: Entry] = [:]
+
+    public init() {}
+
+    public mutating func mark(peer: UInt16, name: String, kind: DisplayKind) {
+        var entry = entries[peer] ?? Entry(name: name, kinds: [])
+        entry.kinds.insert(kind)
+        entries[peer] = entry
+    }
+
+    public mutating func cancel(peer: UInt16, kind: DisplayKind) {
+        guard var entry = entries[peer] else { return }
+        entry.kinds.remove(kind)
+        entries[peer] = entry.kinds.isEmpty ? nil : entry
+    }
+
+    public mutating func installerEnded(peer: UInt16) {
+        entries[peer] = nil
+    }
+
+    public mutating func reachedRunning(peer: UInt16, kind: DisplayKind) -> Entry? {
+        guard let entry = entries[peer], entry.kinds.contains(where: { $0 != kind }) else { return nil }
+        entries[peer] = nil
+        return entry
+    }
+}
+
 public enum ExternalMonitorStart {
+    public static func retained(_ line: ExternalMonitor.Line?, monitor: ExternalMonitor?) -> ExternalMonitor.Line? {
+        guard let line, monitor?.line == line else { return nil }
+        return line
+    }
+
     public static let retryDelay: TimeInterval = 30
     public static let maxFailuresInRow = 3
 

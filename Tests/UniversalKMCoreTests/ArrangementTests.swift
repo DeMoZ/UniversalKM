@@ -322,8 +322,6 @@ private func zoneLength(_ zone: HandoffZone) -> Double {
     #expect(try JSONDecoder().decode(DeviceArrangement.self, from: saved).devices[0].isInputOn == false)
 }
 
-// MARK: Displays that do not accept devices (an external monitor of a device)
-
 private let hdmi = DisplayInfo(uuid: "hdmi", frame: CGRect(x: 1512, y: 0, width: 2560, height: 500), acceptsDevices: false)
 
 @Test func snapNextToAMonitorDisplayLandsOnAMacDisplay() throws {

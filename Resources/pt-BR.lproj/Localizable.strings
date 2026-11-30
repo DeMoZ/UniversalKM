@@ -293,3 +293,4 @@
 "%@'s monitor: arrange it in macOS Settings → Displays" = "Monitor de “%@”: organize-o em Ajustes do Sistema do macOS → Monitores";
 "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it." = "A tela própria do dispositivo é um segundo monitor deste Mac. O teclado e o mouse não são enviados a ela.";
 "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac." = "Teclado e mouse: o cursor passa pela borda para o dispositivo. Monitor: a tela própria do dispositivo mostra um segundo monitor deste Mac.";
+"Screen Recording is needed to send the display." = "A gravação de tela é necessária para enviar o monitor.";

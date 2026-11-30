@@ -293,3 +293,4 @@
 "%@'s monitor: arrange it in macOS Settings → Displays" = "“%@”的显示器：请在 macOS 系统设置 → 显示器中排列";
 "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it." = "设备自己的屏幕是此 Mac 的第二台显示器，键盘和鼠标不会发送给它。";
 "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac." = "键盘和鼠标：光标越过边缘进入设备。显示器：设备自己的屏幕显示此 Mac 的第二台显示器。";
+"Screen Recording is needed to send the display." = "发送显示器需要“屏幕录制”权限。";

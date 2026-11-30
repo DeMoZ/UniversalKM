@@ -126,18 +126,33 @@ import Testing
     }
 
     @Test func bitratesShareTheBudget() {
-        let one = SecondDisplay.bitrates(overUSB: false, pixels: [2560 * 1600])
+        let one = SecondDisplay.bitrates([(false, 2560 * 1600)])
         #expect(one == [SecondDisplay.bitrate(overUSB: false, pixels: 2560 * 1600)])
-        let two = SecondDisplay.bitrates(overUSB: false, pixels: [1080 * 2280, 2560 * 1600])
+        let two = SecondDisplay.bitrates([(false, 1080 * 2280), (false, 2560 * 1600)])
         #expect(two.reduce(0, +) <= 14_000_000)
         #expect(abs(Double(two[0]) - 5_300_000) < 100_000)
         #expect(abs(Double(two[1]) - 8_700_000) < 100_000)
-        let usb = SecondDisplay.bitrates(overUSB: true, pixels: [1080 * 2280, 2000 * 1200])
+        let usb = SecondDisplay.bitrates([(true, 1080 * 2280), (true, 2000 * 1200)])
         #expect(usb == [SecondDisplay.bitrate(overUSB: true, pixels: 1080 * 2280),
                         SecondDisplay.bitrate(overUSB: true, pixels: 2000 * 1200)])
-        let over = SecondDisplay.bitrates(overUSB: true, pixels: [1080 * 2280, 2560 * 1600])
+        let over = SecondDisplay.bitrates([(true, 1080 * 2280), (true, 2560 * 1600)])
         #expect(over.reduce(0, +) <= 30_000_000)
-        #expect(SecondDisplay.bitrates(overUSB: false, pixels: []).isEmpty)
+        #expect(SecondDisplay.bitrates([]).isEmpty)
+    }
+
+    @Test func bitratesSplitByLink() {
+        let mixed = SecondDisplay.bitrates([(true, 1080 * 2280), (false, 2560 * 1600)])
+        #expect(mixed[0] == SecondDisplay.bitrate(overUSB: true, pixels: 1080 * 2280))
+        #expect(mixed[1] == SecondDisplay.bitrate(overUSB: false, pixels: 2560 * 1600))
+        let three = SecondDisplay.bitrates([(true, 2560 * 1600), (false, 1080 * 2280), (false, 2560 * 1600)])
+        #expect(three[0] == SecondDisplay.bitrate(overUSB: true, pixels: 2560 * 1600))
+        #expect(three[1] + three[2] <= 14_000_000)
+        #expect(three[1] < SecondDisplay.bitrate(overUSB: false, pixels: 1080 * 2280))
+    }
+
+    @Test func receiverSilence() {
+        #expect(!SecondDisplay.receiverSilent(lastReceived: 10, now: 12.9))
+        #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 13))
     }
 
     // MARK: Display mode

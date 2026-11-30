@@ -293,3 +293,4 @@
 "%@'s monitor: arrange it in macOS Settings → Displays" = "Монитор устройства «%@»: расположите его в Системных настройках macOS → Мониторы";
 "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it." = "Собственный экран устройства — второй дисплей этого Mac. Клавиатура и мышь на него не передаются.";
 "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac." = "Клавиатура и мышь: курсор уходит на устройство через край. Монитор: собственный экран устройства показывает второй дисплей этого Mac.";
+"Screen Recording is needed to send the display." = "Для передачи дисплея нужна запись экрана.";

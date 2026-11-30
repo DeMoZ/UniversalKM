@@ -670,8 +670,6 @@ private struct DeviceModePicker: View {
     }
 }
 
-/// The External monitor row of a device (add-android-hdmi-monitor design D10): a switch that keeps the user's
-/// choice, and a line that says what is happening.
 private struct ExternalMonitorRow: View {
     @ObservedObject var displays: SecondDisplays
     let status: AndroidDeviceStatus
@@ -733,7 +731,7 @@ private struct ExternalMonitorRow: View {
             return Line(text: String(localized: "Samsung DeX is on. Turn DeX off on the phone; the display then starts by itself."),
                         symbol: "exclamationmark.triangle", color: .orange)
         case .screenRecording:
-            return Line(text: String(localized: "Screen Recording is needed to send the display to the device."),
+            return Line(text: String(localized: "Screen Recording is needed to send the display."),
                         symbol: "exclamationmark.triangle", color: .orange)
         case let .starting(starting):
             switch starting {
