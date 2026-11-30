@@ -38,7 +38,8 @@ final class DisplayLayoutProvider {
         guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return [] }
         return ids.prefix(Int(count)).compactMap { id in
             // The virtual display of a device used as a monitor is not a place for devices (add-android-second-display D9).
-            if UKMVirtualDisplay.isVirtualDisplayID(id) { return nil }
+            let isExternal = UKMVirtualDisplay.isExternalMonitorDisplayID(id)
+            if UKMVirtualDisplay.isVirtualDisplayID(id), !isExternal { return nil }
             guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue(),
                   let string = CFUUIDCreateString(nil, uuid) as String?
             else { return nil }
@@ -46,7 +47,8 @@ final class DisplayLayoutProvider {
             // Physical size: the device rectangles keep their real size whatever the display resolution.
             let millimeters = CGDisplayScreenSize(id)
             let perPoint = millimeters.height > 0 && bounds.height > 0 ? Double(millimeters.height / bounds.height) : nil
-            return DisplayInfo(uuid: string, frame: bounds, isMain: CGDisplayIsMain(id) != 0, millimetersPerPoint: perPoint)
+            return DisplayInfo(uuid: string, frame: bounds, isMain: CGDisplayIsMain(id) != 0, millimetersPerPoint: perPoint,
+                               acceptsDevices: !isExternal)
         }
     }
 }

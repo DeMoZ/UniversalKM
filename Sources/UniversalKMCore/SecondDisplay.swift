@@ -6,12 +6,19 @@ import Foundation
 /// become mouse events. No I/O, so it is unit-testable.
 public enum SecondDisplay {
     /// Raised with every incompatible change of the messages; the receiver sends its own in HELLO (design D4).
-    public static let protocolVersion: UInt16 = 1
+    public static let protocolVersion: UInt16 = 2
     /// The receiver's local socket the Mac connects to through `adb forward` (design D4).
     public static let socketName = "ukm_display"
     public static let socket = "localabstract:" + socketName
     public static let packageName = "com.universalkm.display"
     public static let activity = packageName + "/.DisplayActivity"
+    public static let monitorSocketName = "ukm_display_monitor"
+    public static let monitorSocket = "localabstract:" + monitorSocketName
+    public static let monitorService = packageName + "/.MonitorService"
+    public static let maxSessions = 4
+    public static let wifiBudget = 14_000_000
+    public static let usbBudget = 30_000_000
+    public static let maxBitrate = 20_000_000
     /// The virtual display is at most this many pixels on its long side (design D1).
     public static let maxLongSide = 2560
 
@@ -34,6 +41,36 @@ public enum SecondDisplay {
         case stats(decodeUs: UInt32, presentUs: UInt32)
         /// Receiver → Mac: a finger event; `x` and `y` are 0...65535 over the picture, `fingers` is how many are down.
         case touch(Touch)
+        case monitorState(locked: Bool, dexOn: Bool, name: String)
+        case ended(EndReason)
+        case stop
+    }
+
+    public enum EndReason: Equatable, Sendable {
+        case displayRemoved, dexOn, noDisplay, decoder, surfaceLost
+        case other(UInt8)
+
+        public init(code: UInt8) {
+            switch code {
+            case 1: self = .displayRemoved
+            case 2: self = .dexOn
+            case 3: self = .noDisplay
+            case 4: self = .decoder
+            case 5: self = .surfaceLost
+            default: self = .other(code)
+            }
+        }
+
+        public var code: UInt8 {
+            switch self {
+            case .displayRemoved: return 1
+            case .dexOn: return 2
+            case .noDisplay: return 3
+            case .decoder: return 4
+            case .surfaceLost: return 5
+            case let .other(code): return code
+            }
+        }
     }
 
     public struct Touch: Equatable, Sendable {
@@ -54,7 +91,7 @@ public enum SecondDisplay {
     }
 
     private enum Kind: UInt8 {
-        case hello = 1, config, frame, keyFrameRequest, rotated, stats, touch
+        case hello = 1, config, frame, keyFrameRequest, rotated, stats, touch, monitorState, ended, stop
     }
 
     public struct ProtocolError: Error, Equatable {
@@ -87,6 +124,15 @@ public enum SecondDisplay {
             kind = .touch
             body += Data([t.action.rawValue, UInt8(clamping: t.fingers)]) + be16(UInt16(clamping: t.x))
                 + be16(UInt16(clamping: t.y)) + be32(t.timeMs)
+        case let .monitorState(locked, dexOn, name):
+            kind = .monitorState
+            let bytes = Data(name.utf8.prefix(Int(UInt16.max)))
+            body += Data([(locked ? 1 : 0) | (dexOn ? 2 : 0)]) + be16(UInt16(bytes.count)) + bytes
+        case let .ended(reason):
+            kind = .ended
+            body += Data([reason.code])
+        case .stop:
+            kind = .stop
         }
         return Data([kind.rawValue]) + be32(UInt32(body.count)) + body
     }
@@ -147,6 +193,18 @@ public enum SecondDisplay {
                 }
                 return .touch(Touch(action: action, fingers: Int(b[b.startIndex + 1]), x: Int(rd16(b, 2)),
                                     y: Int(rd16(b, 4)), timeMs: rd32(b, 6)))
+            case .monitorState:
+                try need(3)
+                let flags = b[b.startIndex]
+                let length = Int(rd16(b, 1))
+                try need(3 + length)
+                let name = String(decoding: b.dropFirst(3).prefix(length), as: UTF8.self)
+                return .monitorState(locked: flags & 1 != 0, dexOn: flags & 2 != 0, name: name)
+            case .ended:
+                try need(1)
+                return .ended(EndReason(code: b[b.startIndex]))
+            case .stop:
+                return .stop
             }
         }
     }
@@ -165,6 +223,47 @@ public enum SecondDisplay {
 
     /// Video bitrate in bits per second for the link (design D3).
     public static func bitrate(overUSB: Bool) -> Int { overUSB ? 12_000_000 : 6_000_000 }
+
+    public static func bitrate(overUSB: Bool, pixels: Int) -> Int {
+        let scale = max(1, Double(pixels) / 2_400_000)
+        return min(Int((Double(bitrate(overUSB: overUSB)) * scale).rounded()), maxBitrate)
+    }
+
+    public static func bitrates(_ sessions: [(overUSB: Bool, pixels: Int)]) -> [Int] {
+        var result = sessions.map { bitrate(overUSB: $0.overUSB, pixels: $0.pixels) }
+        for usb in [true, false] {
+            let indexes = sessions.indices.filter { sessions[$0].overUSB == usb }
+            let sum = indexes.reduce(0) { $0 + result[$1] }
+            let budget = usb ? usbBudget : wifiBudget
+            guard sum > budget else { continue }
+            let factor = Double(budget) / Double(sum)
+            for index in indexes { result[index] = Int((Double(result[index]) * factor).rounded(.down)) }
+        }
+        return result
+    }
+
+    public static let receiverSilence: TimeInterval = 3
+
+    public static let watchdogInterval: TimeInterval = 0.5
+
+    public static func receiverSilent(lastReceived: TimeInterval, now: TimeInterval) -> Bool {
+        now - lastReceived >= receiverSilence
+    }
+
+    public struct ReceiverWatchdog: Sendable {
+        private var silentTicks = 0
+
+        public init() {}
+
+        public mutating func tick(lastReceived: TimeInterval, now: TimeInterval) -> Bool {
+            guard receiverSilent(lastReceived: lastReceived, now: now) else {
+                silentTicks = 0
+                return false
+            }
+            silentTicks += 1
+            return silentTicks >= 2
+        }
+    }
 
     // MARK: Touch → mouse
 

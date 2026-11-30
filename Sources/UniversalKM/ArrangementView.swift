@@ -67,6 +67,11 @@ struct ArrangementView: View {
 
     // MARK: Displays
 
+    private func deviceName(of display: DisplayInfo) -> String {
+        let name = state.displayNames[display.uuid] ?? String(localized: "Display")
+        return name.replacingOccurrences(of: "UniversalKM · ", with: "").replacingOccurrences(of: " · HDMI", with: "")
+    }
+
     private func displayView(_ display: DisplayInfo, map: Mapping) -> some View {
         let rect = map.view(display.frame)
         return ZStack(alignment: .top) {
@@ -84,18 +89,23 @@ struct ArrangementView: View {
             if display.isMain {
                 Rectangle().fill(Color.white.opacity(0.7)).frame(height: ArrangementStyle.menuBarHeight)
             }
-            Text(state.displayNames[display.uuid] ?? String(localized: "Display"))
-                .font(.system(size: 9))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .padding(.horizontal, 4)
-                .frame(maxHeight: .infinity, alignment: .bottom)
-                .padding(.bottom, 3)
+            HStack(spacing: 3) {
+                if !display.acceptsDevices { Image(systemName: "display") }
+                Text(display.acceptsDevices ? (state.displayNames[display.uuid] ?? String(localized: "Display")) : deviceName(of: display))
+                    .lineLimit(1)
+            }
+            .font(.system(size: 9))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 4)
+            .frame(maxHeight: .infinity, alignment: .bottom)
+            .padding(.bottom, 3)
         }
         .frame(width: rect.width, height: rect.height)
         .clipShape(RoundedRectangle(cornerRadius: ArrangementStyle.displayCorner))
         .overlay(RoundedRectangle(cornerRadius: ArrangementStyle.displayCorner).stroke(ArrangementStyle.displayBorder, lineWidth: 1))
-        .help("Change the display arrangement in macOS Settings → Displays")
+        .help(display.acceptsDevices
+              ? String(localized: "Change the display arrangement in macOS Settings → Displays")
+              : String(localized: "\(deviceName(of: display))'s monitor: arrange it in macOS Settings → Displays"))
         .offset(x: rect.minX, y: rect.minY)
         .allowsHitTesting(true)   // only for the tooltip: no gestures, no selection
     }

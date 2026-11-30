@@ -2,4 +2,7 @@
 <resources>
     <string name="waiting">Ожидание Mac…</string>
     <string name="no_decoder">На устройстве нет аппаратного декодера H.264</string>
+    <string name="monitor_channel">Внешний монитор</string>
+    <string name="monitor_title">Mac показан на %1$s</string>
+    <string name="monitor_default_name">мониторе</string>
 </resources>

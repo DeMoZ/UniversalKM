@@ -46,6 +46,10 @@ struct AndroidDeviceStatus: Equatable, Sendable, Identifiable {
     var isRestoringWiFi = false
     /// From `dumpsys battery` while adb reaches the device; nil without adb (AOA only).
     var battery: AndroidBattery?
+    var externalMonitor: ExternalMonitor?
+    var isExternalMonitorOn = false
+    var adbEpoch = 0
+    var monitorPolledAt: TimeInterval = 0
 
     var isAvailable: Bool { hasUSB || hasWiFi || hasADBOverUSB }
 }
@@ -178,12 +182,20 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
     private var batteries: [String: AndroidBattery] = [:]
     /// When the battery of a device was last asked for.
     private var batteryAsked: [String: TimeInterval] = [:]
+    private var monitorChoices: Set<String>
+    private var monitors: [String: ExternalMonitor] = [:]
+    private var monitorAsked: [String: TimeInterval] = [:]
+    private var monitorInFlight: Set<String> = []
+    private var monitorPolledAt: [String: TimeInterval] = [:]
+    private var adbEpochs: [String: Int] = [:]
+    private var hadAdb: Set<String> = []
 
     private static let registryKey = "androidPeers"
     private static let namesKey = "androidNames"
     private static let wifiKey = "androidWifiAddresses"
     private static let wifiOffKey = "androidWifiOff"
     private static let wifiOnKey = "androidWifiOn"
+    private static let externalMonitorKey = "androidExternalMonitorOn"
     private static let usbMouseInterval: TimeInterval = 1.0 / 250
     private static let adbMouseInterval: TimeInterval = 1.0 / 125
     private static let reconnectInterval: TimeInterval = 5
@@ -194,6 +206,8 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
     private static let statusGrace: TimeInterval = 5
     private static let problemDelay: TimeInterval = 3
     private static let batteryInterval: TimeInterval = 30
+    private static let monitorIntervalOn: TimeInterval = 5
+    private static let monitorIntervalOff: TimeInterval = 15
 
     init(onStatus: @escaping @Sendable (AndroidStatus) -> Void) {
         self.onStatus = onStatus
@@ -205,6 +219,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
         wifiChoices = AndroidWiFiChoices(storedOn: defaults.stringArray(forKey: Self.wifiOnKey),
                                          storedOff: defaults.stringArray(forKey: Self.wifiOffKey) ?? [],
                                          addressed: Set(wifiAddresses.keys))
+        monitorChoices = Set(defaults.stringArray(forKey: Self.externalMonitorKey) ?? [])
         // The first start with the "on" list: write it at once, also when it is empty, so it runs once.
         if wifiChoices.migrated { saveWiFiChoices() }
     }
@@ -230,6 +245,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
             timer.setEventHandler { [weak self] in
                 self?.reconnectWiFi()
                 self?.pollBatteries()
+                self?.pollMonitors()
                 if self?.switching.isEmpty == false { self?.reconcile() }
             }
             timer.resume()
@@ -741,6 +757,68 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
         }
     }
 
+    func setExternalMonitor(_ on: Bool, peerID: UInt16) {
+        queue.async { [self] in
+            guard let key = registry.key(for: peerID) else { return }
+            if on { monitorChoices.insert(key) } else { monitorChoices.remove(key) }
+            UserDefaults.standard.set(monitorChoices.sorted(), forKey: Self.externalMonitorKey)
+            log.info("external monitor \(on ? "on" : "off", privacy: .public) for \(key, privacy: .public)")
+            monitorAsked[key] = nil
+            pollMonitors()
+            publish()
+        }
+    }
+
+    private func sessionTransport(_ key: String) -> String? {
+        let channels = candidates(key)
+        return channels.filter { $0.0 == .adbUSB }.map(\.1).min() ?? channels.filter { $0.0 == .wifi }.map(\.1).min()
+    }
+
+    private func pollMonitors() {
+        guard let adb else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        var changed = false
+        for (key, _) in registry.peers {
+            guard let transport = sessionTransport(key) else {
+                hadAdb.remove(key)
+                if monitors[key] != nil {
+                    monitors[key] = nil
+                    changed = true
+                }
+                continue
+            }
+            if !hadAdb.contains(key) {
+                hadAdb.insert(key)
+                adbEpochs[key, default: 0] += 1
+                changed = true
+            }
+            let interval = monitorChoices.contains(key) ? Self.monitorIntervalOn : Self.monitorIntervalOff
+            if let asked = monitorAsked[key], now - asked < interval - 0.5 { continue }
+            guard !monitorInFlight.contains(key) else { continue }
+            monitorAsked[key] = now
+            monitorInFlight.insert(key)
+            adb.run(["-s", transport, "shell", ExternalMonitors.command], timeout: 8, on: queue) { [weak self] result in
+                guard let self else { return }
+                self.monitorInFlight.remove(key)
+                guard result.ok else { return }
+                let monitor = ExternalMonitors.parse(result.output)
+                self.monitorPolledAt[key] = now
+                guard monitor != self.monitors[key] else {
+                    if monitor?.showsMirror == true, self.monitorChoices.contains(key) { self.publish() }
+                    return
+                }
+                if let monitor {
+                    self.log.info("monitor on \(key, privacy: .public): \(monitor.name, privacy: .public) \(monitor.width)×\(monitor.height) mirror \(String(describing: monitor.showsMirror), privacy: .public)")
+                } else {
+                    self.log.info("no monitor on \(key, privacy: .public) now")
+                }
+                self.monitors[key] = monitor
+                self.publish()
+            }
+        }
+        if changed { publish() }
+    }
+
     // MARK: Peers and status
 
     private func peerID(for key: String, name: String?) -> UInt16? {
@@ -812,6 +890,10 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
             device.isWiFiOn = wifiChoices.isOn(key)
             device.wifiNeedsCable = tcpipRefused.contains(key) && !device.hasWiFi && device.isWiFiOn && !device.hasADBOverUSB && device.tcpipAddress != nil
             device.isRestoringWiFi = tcpipRunning.contains(key)
+            device.externalMonitor = sessionTransport(key) != nil ? monitors[key] : nil
+            device.isExternalMonitorOn = monitorChoices.contains(key)
+            device.adbEpoch = adbEpochs[key] ?? 0
+            device.monitorPolledAt = monitorPolledAt[key] ?? 0
             device.battery = device.adbTransport != nil || device.fileTransport != nil ? batteries[key] : nil
             if status.device(peer)?.fileTransport != device.fileTransport {
                 log.info("files for \(key, privacy: .public): \(device.fileTransport ?? "none", privacy: .public)")

@@ -252,6 +252,9 @@ struct MenuBarView: View {
             if AndroidPeerRegistry.isAndroidPeer(peer), state.androidStatus.adbPath != nil,
                let status = state.androidStatus.device(peer) {
                 wifiRow(status)
+                if status.isExternalMonitorOn || status.externalMonitor != nil {
+                    ExternalMonitorRow(displays: app.secondDisplays, status: status)
+                }
             }
             // Only while adb reaches the device (add-android-file-browser design D2).
             if hasFiles(device) {
@@ -658,11 +661,110 @@ private struct DeviceModePicker: View {
             .labelsHidden()
             .disabled(!available && !displays.isOn(peer))
             .help(displays.isOn(peer)
-                  ? String(localized: "The device is a second display of this Mac. The keyboard and mouse are not sent to it.")
-                  : String(localized: "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device shows a second display of this Mac."))
+                  ? String(localized: "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it.")
+                  : String(localized: "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac."))
             if let status = displays.status(peer) {
-                Text(status).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(status).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if displays.screenRecordingNeeded.contains(peer), !displays.isOn(peer) {
+                        Button("Open Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                }
             }
+        }
+    }
+}
+
+private struct ExternalMonitorRow: View {
+    @ObservedObject var displays: SecondDisplays
+    let status: AndroidDeviceStatus
+
+    var body: some View {
+        let peer = status.peerID
+        HStack {
+            Text("External monitor")
+            Spacer()
+            Toggle("External monitor", isOn: Binding(
+                get: { status.isExternalMonitorOn },
+                set: { displays.setExternal($0, peer: peer) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .controlSize(.small)
+        }
+        .help("Show a Mac display on the monitor plugged into this device (USB‑C hub or adapter). Stays on: the display comes back whenever the monitor is connected.")
+        let note = displays.externalNote(peer)
+        if let line = line(for: note) {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                if let symbol = line.symbol { Image(systemName: symbol).foregroundStyle(line.color) }
+                Text(verbatim: line.text).foregroundStyle(line.color)
+                Spacer(minLength: 0)
+                if note == .screenRecording {
+                    Button("Open Settings") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .font(.caption)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private struct Line {
+        var text: String
+        var symbol: String?
+        var color: Color = .secondary
+    }
+
+    private func line(for note: ExternalMonitorNote) -> Line? {
+        switch note {
+        case .none:
+            return nil
+        case let .off(name, width, height):
+            return Line(text: String(localized: "\(name) connected · \(String(width)) × \(String(height))"))
+        case .noAdb:
+            return Line(text: String(localized: "The device is not connected through adb."))
+        case .capReached:
+            return Line(text: SecondDisplays.capText, symbol: "exclamationmark.triangle", color: .orange)
+        case .noMonitor:
+            return Line(text: String(localized: "No monitor on the device now. Plug one in: the Mac display comes back by itself."))
+        case .dexOn:
+            return Line(text: String(localized: "Samsung DeX is on. Turn DeX off on the phone; the display then starts by itself."),
+                        symbol: "exclamationmark.triangle", color: .orange)
+        case .screenRecording:
+            return Line(text: String(localized: "Screen Recording is needed to send the display."),
+                        symbol: "exclamationmark.triangle", color: .orange)
+        case let .starting(starting):
+            switch starting {
+            case .pending: return Line(text: String(localized: "Connecting…"))
+            case let .phase(text): return Line(text: text)
+            case .updated: return Line(text: SecondDisplays.updatedText)
+            }
+        case .locked:
+            return Line(text: String(localized: "The phone is locked: the monitor is dark until you unlock it."), symbol: "lock.fill")
+        case let .running(width, height, overUSB, reduced):
+            let link = overUSB ? "USB" : String(localized: "Wi‑Fi")
+            return Line(text: reduced
+                        ? String(localized: "Showing a Mac display · \(String(width)) × \(String(height)) · \(link) · reduced")
+                        : String(localized: "Showing a Mac display · \(String(width)) × \(String(height)) · \(link)"))
+        case let .failed(text, retry):
+            let reason: String
+            switch text {
+            case .mirror: reason = String(localized: "The monitor went back to the phone's picture.")
+            case let .message(message): reason = message
+            }
+            let tail = retry == .automatic ? String(localized: "Tries again in 30 s.") : String(localized: "Turn the switch off and on to try again.")
+            return Line(text: "\(reason) \(tail)", symbol: "exclamationmark.triangle", color: .orange)
         }
     }
 }

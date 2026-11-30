@@ -132,6 +132,15 @@ final class DisplayEncoder: @unchecked Sendable {
         session = s
     }
 
+    func setBitrate(_ bitrate: Int) {
+        lock.lock()
+        let s = session
+        lock.unlock()
+        guard let s else { return }
+        _ = VTSessionSetProperty(s, key: kVTCompressionPropertyKey_AverageBitRate, value: bitrate as CFNumber)
+        _ = VTSessionSetProperty(s, key: kVTCompressionPropertyKey_DataRateLimits, value: [bitrate / 8, 1] as CFArray)
+    }
+
     func forceKeyFrame() {
         lock.lock(); wantKey = true; lock.unlock()
     }

@@ -12,6 +12,13 @@ import Testing
         .rotated(width: 1200, height: 2000),
         .stats(decodeUs: 4_000, presentUs: 9_000),
         .touch(.init(action: .down, fingers: 1, x: 65535, y: 0, timeMs: 123_456)),
+        .monitorState(locked: true, dexOn: false, name: "HDMI Screen"),
+        .monitorState(locked: false, dexOn: true, name: ""),
+        .monitorState(locked: true, dexOn: true, name: String(repeating: "m", count: 300)),
+        .ended(.displayRemoved),
+        .ended(.surfaceLost),
+        .ended(.other(77)),
+        .stop,
     ]
 
     private var stream: Data { messages.reduce(Data()) { $0 + SecondDisplay.encode($1) } }
@@ -66,13 +73,117 @@ import Testing
     /// The same bytes are asserted by the receiver's CoreTests (android/display/test).
     @Test func goldenBytes() {
         func enc(_ m: SecondDisplay.Message) -> [UInt8] { [UInt8](SecondDisplay.encode(m)) }
-        #expect(enc(.hello(version: 1, width: 2000, height: 1200, hardwareH264: true))
-            == [1, 0, 0, 0, 11, 0, 1, 0, 0, 7, 0xD0, 0, 0, 4, 0xB0, 1])
+        #expect(enc(.hello(version: 2, width: 2000, height: 1200, hardwareH264: true))
+            == [1, 0, 0, 0, 11, 0, 2, 0, 0, 7, 0xD0, 0, 0, 4, 0xB0, 1])
         #expect(enc(.keyFrameRequest) == [4, 0, 0, 0, 0])
         #expect(enc(.rotated(width: 1200, height: 2000)) == [5, 0, 0, 0, 8, 0, 0, 4, 0xB0, 0, 0, 7, 0xD0])
         #expect(enc(.stats(decodeUs: 4000, presentUs: 9000)) == [6, 0, 0, 0, 8, 0, 0, 0x0F, 0xA0, 0, 0, 0x23, 0x28])
         #expect(enc(.touch(.init(action: .down, fingers: 1, x: 65535, y: 0, timeMs: 123_456)))
             == [7, 0, 0, 0, 10, 0, 1, 0xFF, 0xFF, 0, 0, 0, 0x01, 0xE2, 0x40])
+    }
+
+    @Test func newMessagesGoldenBytes() {
+        func enc(_ m: SecondDisplay.Message) -> [UInt8] { [UInt8](SecondDisplay.encode(m)) }
+        #expect(enc(.monitorState(locked: true, dexOn: false, name: "HDMI"))
+            == [8, 0, 0, 0, 7, 1, 0, 4, 0x48, 0x44, 0x4D, 0x49])
+        #expect(enc(.monitorState(locked: false, dexOn: true, name: "")) == [8, 0, 0, 0, 3, 2, 0, 0])
+        #expect(enc(.monitorState(locked: true, dexOn: true, name: String(repeating: "m", count: 300)))
+            == [8, 0, 0, 1, 0x2F, 3, 1, 0x2C] + [UInt8](repeating: 0x6D, count: 300))
+        #expect(enc(.ended(.decoder)) == [9, 0, 0, 0, 1, 4])
+        #expect(enc(.stop) == [10, 0, 0, 0, 0])
+    }
+
+    @Test func endReasonCodes() {
+        for code in UInt8(0)...UInt8(9) {
+            #expect(SecondDisplay.EndReason(code: code).code == code)
+        }
+        #expect(SecondDisplay.EndReason(code: 3) == .noDisplay)
+        #expect(SecondDisplay.EndReason(code: 9) == .other(9))
+    }
+
+    @Test func shortMonitorStateIsAnError() {
+        var p = SecondDisplay.Parser()
+        #expect(throws: SecondDisplay.ProtocolError.self) { try p.append(Data([8, 0, 0, 0, 4, 0, 0, 5, 65])) }
+        var q = SecondDisplay.Parser()
+        #expect(throws: SecondDisplay.ProtocolError.self) { try q.append(Data([9, 0, 0, 0, 0])) }
+    }
+
+    @Test func protocolVersionIsTwo() {
+        #expect(SecondDisplay.protocolVersion == 2)
+        #expect(SecondDisplay.monitorSocket == "localabstract:ukm_display_monitor")
+        #expect(SecondDisplay.maxSessions == 4)
+    }
+
+    @Test func bitrateByPixels() {
+        #expect(SecondDisplay.bitrate(overUSB: true, pixels: 2_400_000) == 12_000_000)
+        #expect(SecondDisplay.bitrate(overUSB: false, pixels: 2_400_000) == 6_000_000)
+        #expect(SecondDisplay.bitrate(overUSB: false, pixels: 100) == 6_000_000)
+        let wifi = SecondDisplay.bitrate(overUSB: false, pixels: 2560 * 1600)
+        #expect(abs(Double(wifi) - 10_240_000) < 2000)
+        #expect(SecondDisplay.bitrate(overUSB: true, pixels: 2560 * 1600) == 20_000_000)
+        #expect(SecondDisplay.bitrate(overUSB: true, pixels: 3840 * 2160) == 20_000_000)
+        #expect(SecondDisplay.bitrate(overUSB: false, pixels: 3840 * 2160) == 20_000_000)
+    }
+
+    @Test func bitratesShareTheBudget() {
+        let one = SecondDisplay.bitrates([(false, 2560 * 1600)])
+        #expect(one == [SecondDisplay.bitrate(overUSB: false, pixels: 2560 * 1600)])
+        let two = SecondDisplay.bitrates([(false, 1080 * 2280), (false, 2560 * 1600)])
+        #expect(two.reduce(0, +) <= 14_000_000)
+        #expect(abs(Double(two[0]) - 5_300_000) < 100_000)
+        #expect(abs(Double(two[1]) - 8_700_000) < 100_000)
+        let usb = SecondDisplay.bitrates([(true, 1080 * 2280), (true, 2000 * 1200)])
+        #expect(usb == [SecondDisplay.bitrate(overUSB: true, pixels: 1080 * 2280),
+                        SecondDisplay.bitrate(overUSB: true, pixels: 2000 * 1200)])
+        let over = SecondDisplay.bitrates([(true, 1080 * 2280), (true, 2560 * 1600)])
+        #expect(over.reduce(0, +) <= 30_000_000)
+        #expect(SecondDisplay.bitrates([]).isEmpty)
+    }
+
+    @Test func bitratesSplitByLink() {
+        let mixed = SecondDisplay.bitrates([(true, 1080 * 2280), (false, 2560 * 1600)])
+        #expect(mixed[0] == SecondDisplay.bitrate(overUSB: true, pixels: 1080 * 2280))
+        #expect(mixed[1] == SecondDisplay.bitrate(overUSB: false, pixels: 2560 * 1600))
+        let three = SecondDisplay.bitrates([(true, 2560 * 1600), (false, 1080 * 2280), (false, 2560 * 1600)])
+        #expect(three[0] == SecondDisplay.bitrate(overUSB: true, pixels: 2560 * 1600))
+        #expect(three[1] + three[2] <= 14_000_000)
+        #expect(three[1] < SecondDisplay.bitrate(overUSB: false, pixels: 1080 * 2280))
+    }
+
+    @Test func receiverSilence() {
+        #expect(!SecondDisplay.receiverSilent(lastReceived: 10, now: 12.9))
+        #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 13))
+    }
+
+    @Test func watchdogWorstCaseBound() {
+        let tick = SecondDisplay.watchdogInterval
+        for offset in stride(from: 0.0, to: tick, by: 0.05) {
+            var watchdog = SecondDisplay.ReceiverWatchdog()
+            let last = 10.0 + offset
+            var now = 10.0 + tick
+            var endedAt: Double?
+            while now < last + 10 {
+                if watchdog.tick(lastReceived: last, now: now) { endedAt = now; break }
+                now += tick
+            }
+            #expect(endedAt != nil)
+            #expect((endedAt ?? 99) - last <= 4.5)
+        }
+    }
+
+    @Test func watchdogNeedsTwoSilentTicks() {
+        var watchdog = SecondDisplay.ReceiverWatchdog()
+        let first = watchdog.tick(lastReceived: 10, now: 14)
+        let second = watchdog.tick(lastReceived: 10, now: 14.5)
+        #expect(!first)
+        #expect(second)
+        var recovered = SecondDisplay.ReceiverWatchdog()
+        let stalled = recovered.tick(lastReceived: 10, now: 14)
+        let heard = recovered.tick(lastReceived: 14.5, now: 15)
+        let silentAgain = recovered.tick(lastReceived: 14.5, now: 18)
+        let silentTwice = recovered.tick(lastReceived: 14.5, now: 19)
+        #expect(!stalled && !heard && !silentAgain)
+        #expect(silentTwice)
     }
 
     // MARK: Display mode
