@@ -244,8 +244,26 @@ public enum SecondDisplay {
 
     public static let receiverSilence: TimeInterval = 3
 
-    public static func receiverSilent(lastReceived: TimeInterval, now: TimeInterval) -> Bool {
-        now - lastReceived >= receiverSilence
+    public static let receiverSilenceLocked: TimeInterval = 30
+
+    public static func receiverSilent(lastReceived: TimeInterval, now: TimeInterval, locked: Bool = false) -> Bool {
+        now - lastReceived >= (locked ? receiverSilenceLocked : receiverSilence)
+    }
+
+    /// Ends a session only after two silent ticks in a row, so one tick after a stalled main thread never does.
+    public struct ReceiverWatchdog: Sendable {
+        private var silentTicks = 0
+
+        public init() {}
+
+        public mutating func tick(lastReceived: TimeInterval, now: TimeInterval, locked: Bool) -> Bool {
+            guard receiverSilent(lastReceived: lastReceived, now: now, locked: locked) else {
+                silentTicks = 0
+                return false
+            }
+            silentTicks += 1
+            return silentTicks >= 2
+        }
     }
 
     // MARK: Touch → mouse

@@ -155,6 +155,26 @@ import Testing
         #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 13))
     }
 
+    @Test func receiverSilenceWhileLocked() {
+        #expect(!SecondDisplay.receiverSilent(lastReceived: 10, now: 39.9, locked: true))
+        #expect(SecondDisplay.receiverSilent(lastReceived: 10, now: 40, locked: true))
+    }
+
+    @Test func watchdogNeedsTwoSilentTicks() {
+        var watchdog = SecondDisplay.ReceiverWatchdog()
+        let first = watchdog.tick(lastReceived: 10, now: 14, locked: false)
+        let second = watchdog.tick(lastReceived: 10, now: 15, locked: false)
+        #expect(!first)
+        #expect(second)
+        var recovered = SecondDisplay.ReceiverWatchdog()
+        let stalled = recovered.tick(lastReceived: 10, now: 14, locked: false)
+        let heard = recovered.tick(lastReceived: 14.5, now: 15, locked: false)
+        let silentAgain = recovered.tick(lastReceived: 14.5, now: 18, locked: false)
+        let silentTwice = recovered.tick(lastReceived: 14.5, now: 19, locked: false)
+        #expect(!stalled && !heard && !silentAgain)
+        #expect(silentTwice)
+    }
+
     // MARK: Display mode
 
     @Test func displaySizeKeepsSmallScreens() {

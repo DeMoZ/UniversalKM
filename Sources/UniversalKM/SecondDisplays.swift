@@ -27,12 +27,14 @@ final class SecondDisplays: ObservableObject {
     @Published private(set) var updated: Set<MonitorTarget> = []
     @Published private(set) var decoderEnded: Set<UInt16> = []
     @Published private(set) var capBlocked: Set<UInt16> = []
+    @Published private(set) var screenRecordingNeeded: Set<UInt16> = []
     private var sessions: [MonitorTarget: SecondDisplaySession] = [:]
     private var clickStart: Set<UInt16> = []
     private var mirrorWatches: [UInt16: MirrorWatch] = [:]
     private var receiverLocks: Set<UInt16> = []
     private var receiverWaiters: [UInt16: [CheckedContinuation<Void, Never>]] = [:]
     private var restarts = UpdateRestarts()
+    private var seenPolls: [UInt16: TimeInterval] = [:]
     private var timer: Timer?
     private let cameras: MotionCameras
     private let layout: AppStateManager
@@ -81,6 +83,7 @@ final class SecondDisplays: ObservableObject {
         restarts.cancel(peer: peer, kind: .screen)
         updated.remove(target)
         if !on {
+            screenRecordingNeeded.remove(peer)
             sessions[target]?.stop()
             return
         }
@@ -101,6 +104,7 @@ final class SecondDisplays: ObservableObject {
             return
         }
         errors[target] = nil
+        screenRecordingNeeded.remove(peer)
         decoderEnded.remove(peer)
         let layout = self.layout
         var host = hostCallbacks(peer: peer, kind: .screen)
@@ -236,11 +240,14 @@ final class SecondDisplays: ObservableObject {
         states[target] = nil
         if target.kind == .screen { layout.setMonitor(false, peer: peer) }
         errors[target] = end.message
-        if !reachedRunning, !end.updated { restarts.installerEnded(peer: peer) }
+        if !reachedRunning, !end.updated {
+            for kind in restarts.installerEnded(peer: peer) { updated.remove(MonitorTarget(peer: peer, kind: kind)) }
+        }
         if end.updated { updated.insert(target) } else { updated.remove(target) }
         switch target.kind {
         case .screen:
             if end.reason == .decoder { decoderEnded.insert(peer) }
+            if end.needsScreenRecording { screenRecordingNeeded.insert(peer) }
         case .external:
             externalEnded(peer, end)
         }
@@ -332,8 +339,13 @@ final class SecondDisplays: ObservableObject {
     func update(_ status: AndroidStatus) {
         statuses = Dictionary(uniqueKeysWithValues: status.devices.map { ($0.peerID, $0) })
         for (peer, device) in statuses {
-            removed[peer] = ExternalMonitorStart.retained(removed[peer], monitor: device.externalMonitor)
-            dexBlocked[peer] = ExternalMonitorStart.retained(dexBlocked[peer], monitor: device.externalMonitor)
+            let reachable = cameras.transport(peer) != nil
+            let previous = seenPolls[peer] ?? 0
+            removed[peer] = ExternalMonitorStart.retained(removed[peer], monitor: device.externalMonitor, adbReachable: reachable,
+                                                          polledAt: device.monitorPolledAt, previousPolledAt: previous)
+            dexBlocked[peer] = ExternalMonitorStart.retained(dexBlocked[peer], monitor: device.externalMonitor, adbReachable: reachable,
+                                                             polledAt: device.monitorPolledAt, previousPolledAt: previous)
+            if reachable { seenPolls[peer] = max(previous, device.monitorPolledAt) }
             checkMirror(peer)
             evaluate(peer)
         }

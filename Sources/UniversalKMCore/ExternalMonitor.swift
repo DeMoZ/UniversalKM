@@ -137,8 +137,11 @@ public struct UpdateRestarts: Equatable, Sendable {
         entries[peer] = entry.kinds.isEmpty ? nil : entry
     }
 
-    public mutating func installerEnded(peer: UInt16) {
+    @discardableResult
+    public mutating func installerEnded(peer: UInt16) -> Set<DisplayKind> {
+        let dropped = entries[peer]?.kinds ?? []
         entries[peer] = nil
+        return dropped
     }
 
     public mutating func reachedRunning(peer: UInt16, kind: DisplayKind) -> Entry? {
@@ -152,6 +155,13 @@ public enum ExternalMonitorStart {
     public static func retained(_ line: ExternalMonitor.Line?, monitor: ExternalMonitor?) -> ExternalMonitor.Line? {
         guard let line, monitor?.line == line else { return nil }
         return line
+    }
+
+    /// A mark is judged only by a poll that adb really answered after the one seen before.
+    public static func retained(_ line: ExternalMonitor.Line?, monitor: ExternalMonitor?, adbReachable: Bool,
+                                polledAt: TimeInterval, previousPolledAt: TimeInterval) -> ExternalMonitor.Line? {
+        guard adbReachable, polledAt > previousPolledAt else { return line }
+        return retained(line, monitor: monitor)
     }
 
     public static let retryDelay: TimeInterval = 30

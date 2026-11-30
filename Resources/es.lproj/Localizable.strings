@@ -251,8 +251,6 @@
 "Monitor on" = "Monitor activado";
 "Turn the other monitor off first." = "Desactiva primero el otro monitor.";
 "The device is not connected through adb." = "El dispositivo no está conectado por adb.";
-"Screen Recording is needed" = "Se necesita la grabación de pantalla";
-"UniversalKM takes the picture of the virtual display and sends it to the device. Allow it in System Settings → Privacy & Security → Screen Recording, then turn the monitor on again." = "UniversalKM captura la imagen de la pantalla virtual y la envía al dispositivo. Permítelo en Ajustes del Sistema → Privacidad y seguridad → Grabación de pantalla y vuelve a activar el monitor.";
 "Screen Recording is needed to send the display to the device." = "Se necesita la grabación de pantalla para enviar la pantalla al dispositivo.";
 "Preparing the device…" = "Preparando el dispositivo…";
 "The receiver did not start on the device. Unlock it and try again." = "El receptor no se inició en el dispositivo. Desbloquéalo e inténtalo de nuevo.";

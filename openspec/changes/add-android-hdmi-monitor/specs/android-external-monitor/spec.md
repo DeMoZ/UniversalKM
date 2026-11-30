@@ -7,7 +7,7 @@ Makes a monitor that is plugged into an Android phone or tablet (USB-C hub or ad
 ## ADDED Requirements
 
 ### Requirement: Seeing the device's monitor
-For every Android device reachable through adb, the Mac SHALL notice within 20 seconds when a monitor is plugged into it or removed. The device's card SHALL show an "External monitor" row while a monitor is seen or its switch is on, and SHALL not show the row otherwise. Devices without adb SHALL never show it.
+For every Android device reachable through adb, the Mac SHALL notice within 20 seconds when a monitor is plugged into it or removed. The device's card SHALL show an "External monitor" row while a monitor is seen or its switch is on, and SHALL not show the row otherwise. A device without adb SHALL show it only while its switch is on, with the line "The device is not connected through adb."
 
 #### Scenario: Monitor plugged in
 - **WHEN** a monitor is plugged into the phone's USB-C hub and the phone is on adb over Wi‑Fi

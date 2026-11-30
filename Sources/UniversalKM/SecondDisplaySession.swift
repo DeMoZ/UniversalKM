@@ -54,11 +54,12 @@ final class SecondDisplaySession {
     private var encoder: DisplayEncoder?
     private var idleTimer: Timer?
     private var stopped = false
-    private var released = false
     private var startedOnDevice = false
     private var gotMonitorState = false
     private var lastReceived: TimeInterval = 0
     private var watchdog: Timer?
+    private var silence = SecondDisplay.ReceiverWatchdog()
+    private var deviceLocked = false
     private var connectionLost = false
     private let userClicked: Bool
 
@@ -119,19 +120,13 @@ final class SecondDisplaySession {
     private var overWiFi: Bool { transport.contains(":") || transport.contains("_adb-tls") }
 
     func start() {
-        task = Task { [weak self] in
+        task = Task { [self] in
             do {
-                try await self?.run()
+                try await run()
             } catch {
-                self?.finish(error)
+                finish(error)
             }
-            await self?.releaseAfterStop()
         }
-    }
-
-    private func releaseAfterStop() async {
-        guard stopped, released else { return }
-        await releaseDevice(stopSent: false)
     }
 
     private func checkpoint() throws {
@@ -169,14 +164,14 @@ final class SecondDisplaySession {
             started = await adbRun(["-s", transport, "shell", "am", "start", "-n", SecondDisplay.activity])
         case .external:
             guard let monitor else { throw Failure(message: Self.text(for: .noDisplay, kind: kind)) }
+            _ = await adbRun(["-s", transport, "shell", "pm", "grant", SecondDisplay.packageName,
+                              "android.permission.POST_NOTIFICATIONS"])
+            try checkpoint()
             startedOnDevice = true
             let quoted = "'" + monitor.name.replacingOccurrences(of: "'", with: "") + "'"
             started = await adbRun(["-s", transport, "shell", "am", "start-foreground-service", "-n",
                                     SecondDisplay.monitorService, "--ei", "width", String(monitor.width), "--ei", "height",
                                     String(monitor.height), "--es", "name", quoted])
-            try checkpoint()
-            _ = await adbRun(["-s", transport, "shell", "pm", "grant", SecondDisplay.packageName,
-                              "android.permission.POST_NOTIFICATIONS"])
         }
         try checkpoint()
         guard started.ok, !started.output.contains("Error") else {
@@ -234,7 +229,8 @@ final class SecondDisplaySession {
         watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, !self.stopped else { return }
-                if SecondDisplay.receiverSilent(lastReceived: self.lastReceived, now: ProcessInfo.processInfo.systemUptime) {
+                if self.silence.tick(lastReceived: self.lastReceived, now: ProcessInfo.processInfo.systemUptime,
+                                     locked: self.deviceLocked) {
                     self.connectionLost = true
                     self.finish(Failure(message: String(localized: "The connection to the device was lost.")))
                 }
@@ -570,6 +566,7 @@ final class SecondDisplaySession {
             rotated(toDeviceWidth: width, height)
         case let .monitorState(locked, dexOn, name):
             gotMonitorState = true
+            deviceLocked = locked
             onMonitorState?(locked, dexOn, name)
         case let .ended(reason):
             finish(Failure(message: Self.text(for: reason, kind: kind), reason: reason))
@@ -623,16 +620,15 @@ final class SecondDisplaySession {
                                            reason: failure?.reason, mirror: failure?.mirror ?? false,
                                            updated: failure?.updated ?? false)
         if end.updated { end.message = nil }
-        Task { @MainActor [weak self] in
+        Task { @MainActor [self] in
             // The display goes after its capture has stopped.
             await capture?.stop()
             virtual?.invalidate()
             if stopSent { try? await Task.sleep(nanoseconds: 150_000_000) }
             closing?.cancel()
-            guard let self else { return }
-            self.released = true
-            Task { @MainActor in await self.releaseDevice(stopSent: stopSent) }
-            self.onEnd?(end)
+            onEnd?(end)
+            await task?.value
+            await releaseDevice(stopSent: stopSent)
         }
     }
 

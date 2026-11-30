@@ -251,8 +251,6 @@
 "Monitor on" = "모니터 켜짐";
 "Turn the other monitor off first." = "먼저 다른 모니터를 끄십시오.";
 "The device is not connected through adb." = "기기가 adb로 연결되어 있지 않습니다.";
-"Screen Recording is needed" = "화면 기록 권한이 필요합니다";
-"UniversalKM takes the picture of the virtual display and sends it to the device. Allow it in System Settings → Privacy & Security → Screen Recording, then turn the monitor on again." = "UniversalKM은 가상 디스플레이의 화면을 캡처하여 기기로 보냅니다. 시스템 설정 → 개인정보 보호 및 보안 → 화면 기록에서 허용한 다음 모니터를 다시 켜십시오.";
 "Screen Recording is needed to send the display to the device." = "디스플레이를 기기로 보내려면 화면 기록 권한이 필요합니다.";
 "Preparing the device…" = "기기를 준비하는 중…";
 "The receiver did not start on the device. Unlock it and try again." = "기기에서 수신 앱이 시작되지 않았습니다. 기기 잠금을 해제하고 다시 시도하십시오.";

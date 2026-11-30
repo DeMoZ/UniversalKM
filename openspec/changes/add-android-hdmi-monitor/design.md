@@ -103,7 +103,7 @@ While a session runs, the receiver's `DisplayListener` is the fast path (unplug,
   - It listens on `localabstract:ukm_display_monitor` (the screen activity keeps `ukm_display`).
   - It stops itself on `STOP` from the Mac (D6), 60 s after losing the Mac, when its display is removed, and when DeX goes on. A second `am start-foreground-service` while it runs (a cut-short earlier Mac run) is delivered to `onStartCommand` and keeps the running `Presentation`.
   - It follows its display by name and size, never by a kept id: after a replug the display comes back with a new id (9 → 10 on 2026-11-30), and a new Mac start picks it.
-  - The Mac grants `POST_NOTIFICATIONS` with `pm grant` (shell may do that) so the notification shows on Android 13+. A refusal is ignored; the service still runs.
+  - The Mac grants `POST_NOTIFICATIONS` with `pm grant` (shell may do that) before it starts the service, so the notification shows on Android 13+ from the first start. A refusal is ignored; the service still runs.
 - **`MonitorPresentation`** on that display:
   - a black `FrameLayout` with a `SurfaceView` centered at the stream's aspect ratio (bars only if the stream was reduced, D7), and "Waiting for the Mac…" while there is no picture;
   - window flags `FLAG_KEEP_SCREEN_ON | FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, so the phone's app keeps the focus and the HID keyboard keeps typing there.
@@ -196,6 +196,16 @@ Encode/parse in both languages with tests for every cut of the stream, an unknow
 - **Screen Recording.** Only a user click on the switch or the picker calls `CGRequestScreenCaptureAccess()`; the app shows no alert of its own, the row's line "Screen Recording is needed to send the display." with "Open Settings" is the path. An automatic start, including the restart after an update, asks for nothing.
 - **Quit.** `applicationWillTerminate` sends `STOP` and then runs the forward removals and `am stopservice` / the activity stop in parallel, with at most about 1.3 s in all.
 - **Phone state.** `locked` is `!PowerManager.isInteractive() || KeyguardManager.isKeyguardLocked()`, so a screen turned off counts as locked before the keyguard shows.
+
+**Review round 2 (2026-11-30), decisions that refine D3, D5 and D8:**
+
+- **Wake lock.** The receiver heartbeat is a thread, and a thread stops while the CPU sleeps, so a locked phone looked silent and the Mac's watchdog ended the display. `StreamSession` now holds a `PARTIAL_WAKE_LOCK` (`android.permission.WAKE_LOCK`) from the moment a Mac client connects until that client ends, `close()` is called or the component is destroyed; both `DisplayActivity` and `MonitorService` use `StreamSession`, so both components hold it. Battery cost: while a Mac display is connected the CPU of the phone cannot sleep (the screen may). Nothing is held while the receiver only waits. Receiver versionCode 4.
+- **Watchdog.** The silence limit is 3 s, and 30 s while the last `MONITOR_STATE` said locked (a second guard in case the lock is held back). The session ends only after two silent ticks in a row (`SecondDisplay.ReceiverWatchdog`), so one tick after a stalled main thread never ends it.
+- **Picker and Screen Recording.** The device picker shows an "Open Settings" button (Screen Recording pane) while the last screen session ended with `needsScreenRecording` and the monitor is off. The extra alert stays removed; the two alert strings are gone from the localization.
+- **"Updated" line.** `UpdateRestarts.installerEnded` returns the kinds it dropped, and `SecondDisplays` removes `updated` for them, so a failed or stopped installing session leaves no stale line.
+- **Stop during a start.** The start task holds the session strongly; `finish` calls `onEnd` at once, and the device release (`forward --remove`, `stopservice` / activity stop) waits until the run task has unwound, so it sees the final `port` and `startedOnDevice`.
+- **Marks and polls.** `removed` and `dexBlocked` are judged only by a poll adb really answered (`adbReachable` and `monitorPolledAt` moved forward, `ExternalMonitorStart.retained(…polledAt:previousPolledAt:)`). A poll with an unchanged mirror monitor re-publishes only while the device's switch is on.
+- **Cleanups.** `MonitorRules.canStartCodec` takes only the surface. `pm grant … POST_NOTIFICATIONS` runs before `am start-foreground-service`.
 
 ### D9. Layout view and hand-off zones
 

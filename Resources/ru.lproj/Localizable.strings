@@ -251,8 +251,6 @@
 "Monitor on" = "Монитор включён";
 "Turn the other monitor off first." = "Сначала отключите другой монитор.";
 "The device is not connected through adb." = "Устройство не подключено через adb.";
-"Screen Recording is needed" = "Нужна запись экрана";
-"UniversalKM takes the picture of the virtual display and sends it to the device. Allow it in System Settings → Privacy & Security → Screen Recording, then turn the monitor on again." = "UniversalKM снимает картинку виртуального дисплея и отправляет её на устройство. Разрешите это в Системных настройках → Конфиденциальность и безопасность → Запись экрана, затем включите монитор снова.";
 "Screen Recording is needed to send the display to the device." = "Чтобы отправить дисплей на устройство, нужна запись экрана.";
 "Preparing the device…" = "Подготовка устройства…";
 "The receiver did not start on the device. Unlock it and try again." = "Приёмник не запустился на устройстве. Разблокируйте его и повторите.";

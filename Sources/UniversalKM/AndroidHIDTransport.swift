@@ -804,7 +804,7 @@ final class AndroidHIDTransport: HIDTransport, @unchecked Sendable {
                 let monitor = ExternalMonitors.parse(result.output)
                 self.monitorPolledAt[key] = now
                 guard monitor != self.monitors[key] else {
-                    if monitor?.showsMirror == true { self.publish() }
+                    if monitor?.showsMirror == true, self.monitorChoices.contains(key) { self.publish() }
                     return
                 }
                 if let monitor {

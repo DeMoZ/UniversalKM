@@ -267,6 +267,14 @@ private func reached(_ restarts: inout UpdateRestarts, peer: UInt16, kind: Displ
         #expect(restarts.entries.isEmpty)
     }
 
+    @Test func installerEndedReturnsWhatItDropped() {
+        var restarts = UpdateRestarts()
+        restarts.mark(peer: 1, name: "Phone", kind: .screen)
+        restarts.mark(peer: 1, name: "Phone", kind: .external)
+        #expect(restarts.installerEnded(peer: 1) == [.screen, .external])
+        #expect(restarts.installerEnded(peer: 1).isEmpty)
+    }
+
     @Test func devicesAreIndependent() {
         var restarts = UpdateRestarts()
         restarts.mark(peer: 1, name: "A", kind: .screen)
@@ -290,5 +298,13 @@ private func reached(_ restarts: inout UpdateRestarts, peer: UInt16, kind: Displ
         #expect(ExternalMonitorStart.retained(m.line, monitor: nil) == nil)
         #expect(ExternalMonitorStart.retained(m.line, monitor: monitor(id: 10)) == nil)
         #expect(ExternalMonitorStart.retained(nil, monitor: m) == nil)
+    }
+
+    @Test func keptWhenAdbDoesNotAnswerOrThePollIsOld() {
+        let m = monitor(id: 9)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: nil, adbReachable: false, polledAt: 20, previousPolledAt: 10) == m.line)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: nil, adbReachable: true, polledAt: 10, previousPolledAt: 10) == m.line)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: nil, adbReachable: true, polledAt: 20, previousPolledAt: 10) == nil)
+        #expect(ExternalMonitorStart.retained(m.line, monitor: m, adbReachable: true, polledAt: 20, previousPolledAt: 10) == m.line)
     }
 }

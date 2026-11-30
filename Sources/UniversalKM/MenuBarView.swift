@@ -664,7 +664,18 @@ private struct DeviceModePicker: View {
                   ? String(localized: "The device's own screen is a second display of this Mac. The keyboard and mouse are not sent to it.")
                   : String(localized: "Keyboard and mouse: the cursor passes through the edge to the device. Monitor: the device's own screen shows a second display of this Mac."))
             if let status = displays.status(peer) {
-                Text(status).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(status).font(.caption2).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    if displays.screenRecordingNeeded.contains(peer), !displays.isOn(peer) {
+                        Button("Open Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                        .controlSize(.small)
+                    }
+                }
             }
         }
     }

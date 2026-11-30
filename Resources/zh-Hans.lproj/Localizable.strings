@@ -251,8 +251,6 @@
 "Monitor on" = "显示器已开启";
 "Turn the other monitor off first." = "请先关闭另一台显示器。";
 "The device is not connected through adb." = "设备未通过 adb 连接。";
-"Screen Recording is needed" = "需要屏幕录制权限";
-"UniversalKM takes the picture of the virtual display and sends it to the device. Allow it in System Settings → Privacy & Security → Screen Recording, then turn the monitor on again." = "UniversalKM 会捕获虚拟显示器的画面并发送到设备。请在“系统设置 → 隐私与安全性 → 屏幕录制”中允许，然后重新开启显示器。";
 "Screen Recording is needed to send the display to the device." = "需要屏幕录制权限才能把显示器画面发送到设备。";
 "Preparing the device…" = "正在准备设备…";
 "The receiver did not start on the device. Unlock it and try again." = "接收端未能在设备上启动。请解锁设备后重试。";
