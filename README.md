@@ -36,6 +36,7 @@
 | | |
 |---|---|
 | 🖥️ **Android as a second monitor** | Switch an Android phone or tablet from “Keyboard and mouse” to “Monitor” and it becomes a second display of the Mac, like Sidecar for iPad: drag windows onto it, touch it like a mouse. It stands where the device is in your layout and turns with it. Needs adb (cable or Wi‑Fi) and the Screen Recording permission. [More](#android-as-a-second-display) |
+| 🖥️ **Monitor on a phone** | Plug a monitor into the phone (USB‑C hub or adapter), turn on “External monitor” in its card, and the monitor becomes a Mac display of its own, back by itself whenever it is plugged in. The phone's screen and its monitor work independently; up to four Mac displays on devices. Needs adb over Wi‑Fi, Samsung DeX off and the phone unlocked. [More](#a-monitor-plugged-into-the-phone) |
 | 🖱️ **Cross at an edge** | Place a phone or tablet next to any edge of any display. When the cursor hits that edge, it moves to the device together with the keyboard. |
 | ↩️ **Come back the same way** | Move the cursor to the device edge that faces the Mac and keep pushing: input returns to the Mac at the same height. ⌃⌥⌘⎋ always works too. |
 | 👻 **The Mac cursor stays out of the way** | While you control a device, the Mac cursor is hidden and does not move. |
@@ -187,6 +188,18 @@ The screen is captured by [scrcpy](https://github.com/Genymobile/scrcpy)'s serve
 In the device's card in the panel, “Use as” switches the phone or tablet between **Keyboard and mouse** and **Monitor** (like Sidecar for iPad); they exclude each other. As a monitor the device is a second display of the Mac, shown on it full screen. The display stands where the device's rectangle is in the layout (same edge, same offset, same physical size and orientation); moving, resizing or turning it there moves the display, and turning the device turns both. The Mac fills in the device's pixel size in its settings when it is missing. The display is in System Settings → Displays too; drag windows onto it. Switching back, the device or the cable going away removes the display, and its windows return to the main monitor. It works over the cable (about 12 Mbit/s of H.264) or Wi‑Fi (6 Mbit/s) through `adb`.
 
 The first time, the Mac installs a small receiver app on the device (`Resources/ukm-display.apk`, no permissions, built by `scripts/build-display-apk.sh`) and asks for **Screen Recording** — UniversalKM captures the virtual display to send it. The display is made with CoreGraphics' private `CGVirtualDisplay` (the API DeskPad and BetterDisplay use), so it is for direct downloads, not the Mac App Store, and a future macOS may change it. The device needs a hardware H.264 decoder (every phone has one). Touches on the device work as the mouse on that display: a touch is a click (two quick ones a double click), a drag is a drag, two fingers scroll, a long touch is the right button; the cursor goes back where it was when the finger lifts. More in `openspec/changes/add-android-second-display`.
+
+### A monitor plugged into the phone
+
+Plug a monitor into the phone (a USB‑C hub or adapter with video out) and turn on **External monitor** in the device's card: the monitor becomes a display of the Mac of its own, at the monitor's size (up to 2560 pixels on the long side). The switch keeps your choice: unplug the monitor, restart the phone or the app, and the display comes back by itself when the monitor is there again. The line under the switch says what is happening.
+
+- **Samsung DeX off, phone unlocked.** With DeX on the monitor keeps showing DeX; the line says so and the display starts by itself once DeX is off. While the phone is locked the monitor is dark and comes back after the unlock. The receiver keeps the phone's screen on while the monitor runs.
+- **Wi‑Fi through the hub.** A phone on a hub has no free port for a cable, so the picture goes over adb Wi‑Fi (the Wi‑Fi switch of the device). Two displays on one phone share about 14 Mbit/s over Wi‑Fi; the Mac splits it by size.
+- **Independent of the phone's own screen.** The phone's screen (a normal phone, “Keyboard and mouse”, or “Monitor”) and its monitor never stop, restart or wait for each other; both can be Mac displays at once, and the keyboard and mouse can go to the phone while its monitor shows a Mac display. At most four Mac displays on devices at once.
+- **Arranging.** Place the display in System Settings → Displays like any monitor. The layout in the panel shows it read-only with a display icon; devices do not snap to it.
+- **Rollback.** UniversalKM 0.1.20 does not downgrade the receiver on the device and says it is not compatible: remove it with `adb uninstall com.universalkm.display`, and the old app installs its own.
+
+More in `openspec/changes/add-android-hdmi-monitor`.
 
 ## iPhone photos
 
