@@ -4,8 +4,8 @@
 
 See proposal.md for why. What exists (code read on 2026-11-30):
 
-- **Device screen as a monitor** (add-android-second-display, not archived). `SecondDisplays` keeps sessions by peer ID and allows one at a time (`guard sessions.isEmpty`). `SecondDisplaySession` checks Screen Recording, installs or updates `ukm-display.apk` by versionCode, and runs `am force-stop` and then `am start -n com.universalkm.display/.DisplayActivity`. It connects with `adb forward tcp:0 localabstract:ukm_display` and reads `HELLO`. It creates `UKMVirtualDisplay` (vendor `0x756B`, product `0x4B44`, serial = peer + 1, `hiDPI = 0`, so points = pixels), captures it with `DisplayCapture`, encodes it with `DisplayEncoder` (12 / 6 Mbit/s for USB / Wi‑Fi) and places it at the device's layout rectangle (`CGConfigureDisplayOrigin`). `ROTATED` changes the mode. `finish` removes the forward and runs `am force-stop` on the whole package.
-- **Receiver** `android/display` (Java, minSdk 31, targetSdk 34, no permissions): one `DisplayActivity` with a `LocalServerSocket`, `MediaCodec` (`KEY_LOW_LATENCY`, `KEY_PRIORITY 0`), "Waiting for Mac…", and it closes 60 s after losing the Mac. `core/Protocol.java` mirrors `Sources/UniversalKMCore/SecondDisplay.swift` (v1, message kinds 1–7; the Mac's parser skips unknown kinds). Core Java tests run without the SDK (`scripts/build-display-apk.sh --test`).
+- **Device screen as a monitor** (add-android-second-display, not archived). `SecondDisplays` keeps sessions by peer ID and allows one at a time (`guard sessions.isEmpty`). `SecondDisplaySession` checks Screen Recording, installs or updates `ukm-display.apk` by versionCode, and runs `am force-stop` and then `am start -n com.universalkm.display/.DisplayActivity` (`SecondDisplaySession.swift` line 107–108). It connects with `adb forward tcp:0 localabstract:ukm_display` and reads `HELLO`. It creates `UKMVirtualDisplay` (vendor `0x756B`, product `0x4B44`, serial = peer + 1, `hiDPI = 0`, so points = pixels), captures it with `DisplayCapture`, encodes it with `DisplayEncoder` in `SecondDisplayMedia.swift` (`SecondDisplay.bitrate(overUSB:)` = 12 / 6 Mbit/s for USB / Wi‑Fi, set once as `AverageBitRate` and `DataRateLimits`) and places it at the device's layout rectangle (`CGConfigureDisplayOrigin`). `ROTATED` changes the mode. `finish` removes the forward and runs `am force-stop` on the whole package (line 477). `ensureReceiver` runs `adb install -r` (line 314) when the bundled versionCode is newer; Android kills the package's process on that replace. `removeStaleForwards` removes old forwards whose remote is `SecondDisplay.socket`.
+- **Receiver** `android/display` (Java, minSdk 31, targetSdk 34, no permissions): one `DisplayActivity` (`launchMode="singleTask"`, exported) with a `LocalServerSocket`, `MediaCodec` (`KEY_LOW_LATENCY`, `KEY_PRIORITY 0`), "Waiting for Mac…", and it closes 60 s after losing the Mac. Its accept loop runs one client at a time on the accept thread: a second client waits until the first one ends. `core/Protocol.java` mirrors `Sources/UniversalKMCore/SecondDisplay.swift` (v1, message kinds 1–7; the Mac's parser skips unknown kinds). Core Java tests run without the SDK (`scripts/build-display-apk.sh --test`).
 - **Panel** (`MenuBarView.deviceSwitches`): the segmented "Keyboard and mouse | Monitor" picker (`DeviceModePicker`, shown for Android with adb, not saved), with switches "Keyboard and mouse" (hidden while Monitor), "Shared clipboard" and "Wi‑Fi" (the switch keeps the saved choice, and a text line under it gives the connection, `AndroidWiFiNote`), and "Files…". Status uses text plus color; the app has 10 languages (`scripts/localization.py`).
 - **Layout** (`ArrangementView`, `ArrangementLayout`): the Mac displays are read-only and come from `DisplayLayoutProvider`, which drops every display with vendor `0x756B`. Devices snap to outer edges, and hand-off zones are cut where another display touches the edge. `DeviceArrangement.maxDevices = 3`.
 - **Polling:** `AndroidHIDTransport` runs `dumpsys battery` every 30 s per adb device and publishes `AndroidDeviceStatus`. Choices keyed by serial are stored as sets (`androidWifiOn`).
@@ -20,9 +20,9 @@ See proposal.md for why. What exists (code read on 2026-11-30):
 
 ## Goals / Non-Goals
 
-**Goals:** plug a monitor into the phone and it becomes a Mac display without further clicks once the switch is on. The phone stays usable as a keyboard-and-mouse target at the same time. Reuse the existing virtual display, capture, encoder and receiver: one new Android component, no new Mac pipeline. Every rule (parser, start/retry, sizes, status text) is a pure function with unit tests.
+**Goals:** plug a monitor into the phone and it becomes a Mac display without further clicks once the switch is on. The phone's own screen and its monitor work independently (Roman, 2026-11-30): while the monitor is a Mac display, the phone's screen is a normal phone, a keyboard-and-mouse target, or a second Mac display through the picker, and changing one never stops or restarts the other. Reuse the existing virtual display, capture, encoder and receiver: one new Android component, no new Mac pipeline. Every rule (parser, start/retry, sizes, status text) is a pure function with unit tests.
 
-**Non-Goals:** a resolution or scale picker, the phone's own screen and its HDMI monitor as monitors at once, several monitors on one phone, touch or input from the monitor, DeX mode, a picture while the phone is locked, Wi‑Fi Display / Smart View casting (it may appear as a presentation display; it is not tested or promised).
+**Non-Goals:** a resolution or scale picker, several external monitors on one phone, touch or input from the monitor, DeX mode, a picture while the phone is locked, Wi‑Fi Display / Smart View casting (it may appear as a presentation display; it is not tested or promised).
 
 ## Decisions
 
@@ -46,7 +46,11 @@ Record for the passing route, in "Spike results" at the end of this file:
 - the monitor unplugged and replugged (display id, `onDisplayRemoved`);
 - DeX turned on while the pattern shows (what `dumpsys display` then contains, to find a DeX marker for D3);
 - `getSupportedModes()` against the `dumpsys` modes;
-- whether a `preferredDisplayModeId` request is honored (only noted; no resolution choice in this change).
+- whether a `preferredDisplayModeId` request is honored (only noted; no resolution choice in this change);
+- the service and `DisplayActivity` (picker Monitor) in one process at once: both windows shown, and neither ends the other;
+- two H.264 decoders at once (D5 "Decoders"): the activity decoding the Mac's 1080 × 2280 stream and a second decoder of 2560 × 1600 created, configured and started by the service, with `getMaxSupportedInstances()` and `getSupportedPerformancePoints()` of the decoder logged; if the second one fails, the largest of 1920 × 1200 and 1280 × 800 that works.
+
+The executor can check that the monitor shows our window without asking Roman: the HDMI `DisplayDeviceInfo` in `dumpsys display` has `mCurrentLayerStack` equal to the logical display's layer stack (10 on 2026-11-30) while a `Presentation` is shown, and `0` (Samsung mirrors the phone screen) when none is. Roman still confirms the picture once per route.
 
 Also note whether the tablet SM-X115 lists any presentation display with a USB-C adapter. It is not expected to.
 
@@ -54,19 +58,24 @@ Also note whether the tablet SM-X115 lists any presentation display with a USB-C
 
 ### D2. What an Android device can offer, and what runs at once
 
-A device has its own screen (the existing picker: Keyboard and mouse | Monitor) and at most one external monitor (the first presentation display that is not built in, in `dumpsys` order).
+A device has two independent **targets**: its own screen (`.screen`, chosen with the existing picker: Keyboard and mouse | Monitor) and at most one external monitor (`.external`, the first presentation display that is not built in, in `dumpsys` order, with its own saved switch). Roman's rule (2026-11-30): the two work independently of each other and of what the phone's screen shows.
 
-- **Phone screen in Keyboard and mouse mode + HDMI monitor at once:** supported. This is the main case: the phone is on the hub, and the Mac drives both the monitor and the phone's input. The monitor session never adds the peer to `AppStateManager.monitorPeers`, so the HID zone and binding stay.
-- **Phone screen as Monitor + its HDMI monitor at once:** not in this change. It needs two sessions in one receiver process, and `am force-stop` (used by the screen session) would kill both. It would double the video over one phone's Wi‑Fi. A phone on a hub with a big monitor gains little from also being a small one. While the picker says Monitor, the HDMI session stops or does not start. Its switch stays on, and its line says it waits. When the picker returns to Keyboard and mouse, the monitor comes back by itself. The socket names are already separate (D5), so a later change can lift this.
-- **Across devices:** at most **two** monitor sessions at once, for example the tablet's own screen and the phone's HDMI monitor. That is two encoders and two virtual displays, which is light on Apple Silicon. A third start is refused with a text and waits; the switch stays on. The picker shows the same text when it would be the third.
+- **Phone screen in normal use or Keyboard and mouse mode + HDMI monitor:** supported. The phone is on the hub, and the Mac drives both the monitor and the phone's input. The external session never adds the peer to `AppStateManager.monitorPeers`, so the HID zone and binding stay.
+- **Phone screen as Monitor + HDMI monitor:** supported. Two virtual displays, two Mac sessions, two receiver components in one process (D5), two sockets, two decoders. The spike showed both windows at once in one process (2026-11-30 15:34).
+- **Independence:** choosing Monitor or Keyboard and mouse in the picker never stops, restarts or reconfigures the external session, and turning the External monitor switch on or off never touches the screen session. The only shared things are the adb transport, the Wi‑Fi bitrate budget of the device (D7, a live bitrate change, no restart) and the receiver's version: an APK update ends both and starts both again (D8). Nothing on the Mac side runs `am force-stop` outside that update.
+- **Across devices:** one screen session and one external session per device, and at most **four** sessions in all (`SecondDisplays.maxSessions = 4`). macOS documents no small limit on `CGVirtualDisplay`, and each session is one VideoToolbox encoder and one virtual display, which Apple Silicon handles several of. Four covers Roman's largest real case (tablet screen + phone screen + phone HDMI = three) with one spare. The cap exists because nothing above three is tested; raising it is a one-constant change after a hardware check. A start beyond the cap is refused with a text and waits; the switch stays on. The picker shows the same text when it would be the fifth.
 
-*Alternative:* keep one monitor at a time. This is rejected because it makes the tablet and the phone's monitor exclusive, and those two are Roman's two devices.
+*Alternatives:*
+- At most two sessions, and the picker's Monitor pausing the HDMI monitor (the plan before 2026-11-30). Rejected by Roman: the phone screen and the monitor must not depend on each other.
+- No cap at all. Rejected for now: an untested fifth encoder could make every display stutter; the cap gives a clear line instead.
 
 ### D3. Discovery: a cheap adb poll, the receiver only while running
 
-`AndroidHIDTransport` runs `adb -s <transport> shell 'dumpsys display | grep "mBaseDisplayInfo=DisplayInfo{"'` on each device adb reaches: every 5 s while that device's switch is on, every 15 s otherwise. A pure parser in Core (`ExternalMonitors.parse`) keeps lines with `FLAG_PRESENTATION` and returns `ExternalMonitor {displayId, name, width, height, refreshHz, modes}`. It is tested on a fixture copied from the phone (both lines above) and on synthetic lines: no presentation display, two displays, malformed text. The result goes into `AndroidDeviceStatus.externalMonitor` (the first one). If the spike finds a stable DeX marker in `dumpsys display` (D1), the same command greps it too, and `ExternalMonitor.dexOn` is set from it. Without a marker, DeX is known only once the receiver answers (D5).
+`AndroidHIDTransport` runs `adb -s <transport> shell 'dumpsys display | grep -E "mBaseDisplayInfo=DisplayInfo\{|DisplayDeviceInfo\{|mCurrentLayerStack="'` on each device adb reaches: every 5 s while that device's switch is on, every 15 s otherwise (about 5 KB). A pure parser in Core (`ExternalMonitors.parse`) keeps logical displays with `FLAG_PRESENTATION` and returns `ExternalMonitor {displayId, name, width, height, refreshHz, modes, showsMirror}`. `showsMirror` comes from the matching `DisplayDeviceInfo{"<name>"…}` and the `mCurrentLayerStack=` line after it: `0` means the monitor mirrors the phone screen (no `Presentation` of ours on it), any other value means it shows its own logical display. A device without these lines gives `showsMirror = nil` (unknown), never an error.
 
-While a session runs, the receiver's `DisplayListener` is the fast path (unplug, mode change). The poll only starts sessions.
+Display ids and mode ids are not stable: a replug on 2026-11-30 moved the HDMI display from id 9 to 10 and its modes from 18–22 to 23–27. The parser and the Mac never keep an id across polls; a monitor is the same one when its name and size match, and any change of id, size or name is "the monitor line changed" for D4. The parser is tested on fixtures copied from the phone (id 9 with layer stack 0; id 10 with layer stack 10) and on synthetic lines: no presentation display, two displays, malformed text. The result goes into `AndroidDeviceStatus.externalMonitor` (the first one). If the spike finds a stable DeX marker in `dumpsys display` (D1), the same command greps it too, and `ExternalMonitor.dexOn` is set from it. Without a marker, DeX is known only once the receiver answers (D5).
+
+While a session runs, the receiver's `DisplayListener` is the fast path (unplug, mode change). The poll starts sessions and has one health check: when an external session is running (after its first frame) and two polls in a row say `showsMirror = true`, our picture is gone from the monitor although the receiver did not say so; the Mac ends the session with "The monitor went back to the phone's picture." and D4 counts it as a failure (try again after 30 s).
 
 *Alternatives:*
 - The receiver always running with a `DisplayListener`: a process kept on the phone all the time, which Samsung's battery manager kills and the user never asked for.
@@ -75,9 +84,9 @@ While a session runs, the receiver's `DisplayListener` is the fast path (unplug,
 
 ### D4. The switch is a saved choice; the Mac starts and restarts by itself
 
-`androidExternalMonitorOn`: a set of device serials in UserDefaults (like `androidWifiOn`). A click is the only thing that changes it. A pure Core function `ExternalMonitorStart.decide(…)` turns (choice, monitor seen, adb transport, DeX known on, picker = Monitor, sessions running, last failure and its time, failures in a row, Screen Recording state) into `start`, `wait(reason)` or `idle`. `SecondDisplays` asks it on every status change and every 5 s.
+`androidExternalMonitorOn`: a set of device serials in UserDefaults (like `androidWifiOn`). A click is the only thing that changes it. A pure Core function `ExternalMonitorStart.decide(…)` turns (choice, monitor seen, adb transport, DeX known on, sessions running in all, last failure and its time, failures in a row, Screen Recording state) into `start`, `wait(reason)` or `idle`. `SecondDisplays` asks it on every status change and every 5 s.
 
-- Start when: the choice is on, a monitor is seen, adb reaches the device, no session for this target, the picker is not Monitor, fewer than two sessions, and not blocked.
+- Start when: the choice is on, a monitor is seen, adb reaches the device, no session for this target, fewer than `maxSessions` (4) sessions in all, and not blocked. The picker and the device's screen session are not inputs: they never make the external target wait.
 - After a failure: try again after 30 s, at most 3 times in a row. After that, wait for a change: a different monitor line from the poll, the adb transport coming back, or a click off and on. The line says which.
 - DeX on (from the receiver's `ENDED(dexOn)` or the poll marker): no new start until the monitor line changes. Turning DeX off changes the display id and mode, which brings it back.
 - Screen Recording missing: no start until a click or an app restart. The system alert (`askForScreenRecording`) is shown only when the start came from a click. Automatic attempts show the line and an "Open Settings" button in the row.
@@ -87,19 +96,28 @@ While a session runs, the receiver's `DisplayListener` is the fast path (unplug,
 
 ### D5. Receiver: a foreground service with a non-focusable Presentation
 
+- **Two independent components in one process.** `DisplayActivity` (the device's screen, socket `ukm_display`) and `MonitorService` (the external monitor, socket `ukm_display_monitor`) each own their `LocalServerSocket`, their `StreamSession`, their `MediaCodec` and their lifetime. They share code and no state, except one read-only flag (`DisplayActivity.decoding`, for the decoder reserve below). The activity finishing never stops the service, and the service stopping never finishes the activity. The foreground service keeps the process alive on its own when the activity is gone; the spike ran both in one process (2026-11-30 15:34).
 - **`MonitorService`** (`foregroundServiceType="mediaPlayback"`, permissions `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, both normal):
   - The Mac starts it with extras `width`, `height` and `name` (the monitor it saw, used to pick the same display when there are several).
   - It calls `startForeground` at once with a notification: "Showing the Mac on <monitor name>" (en, ru).
   - It listens on `localabstract:ukm_display_monitor` (the screen activity keeps `ukm_display`).
-  - It stops itself 60 s after losing the Mac, when its display is removed, and when DeX goes on.
+  - It stops itself on `STOP` from the Mac (D6), 60 s after losing the Mac, when its display is removed, and when DeX goes on. A second `am start-foreground-service` while it runs (a cut-short earlier Mac run) is delivered to `onStartCommand` and keeps the running `Presentation`.
+  - It follows its display by name and size, never by a kept id: after a replug the display comes back with a new id (9 → 10 on 2026-11-30), and a new Mac start picks it.
   - The Mac grants `POST_NOTIFICATIONS` with `pm grant` (shell may do that) so the notification shows on Android 13+. A refusal is ignored; the service still runs.
 - **`MonitorPresentation`** on that display:
   - a black `FrameLayout` with a `SurfaceView` centered at the stream's aspect ratio (bars only if the stream was reduced, D7), and "Waiting for the Mac…" while there is no picture;
   - window flags `FLAG_KEEP_SCREEN_ON | FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE`, so the phone's app keeps the focus and the HID keyboard keeps typing there.
-- **The decoding session** (socket, `HELLO`, `CONFIG`/`FRAME` into `MediaCodec`, output thread, `STATS`, key frame requests, pause/resume on surface loss) moves out of `DisplayActivity` into `StreamSession`, used by both. Touches stay in the activity only.
+- **The decoding session** (socket, `HELLO`, `CONFIG`/`FRAME` into `MediaCodec`, output thread, `STATS`, key frame requests, pause/resume on surface loss) moves out of `DisplayActivity` into `StreamSession`, one instance per component. Touches stay in the activity only.
+  - The accept loop runs each client on its own thread, and a new client closes the current one: a session left over from a cut-short Mac run (the Mac quit or lost Wi‑Fi without `STOP`) never blocks the next start.
+  - `STOP` (D6) ends the component at once: the activity calls `finish()`, the service `stopSelf()`. A lost connection without `STOP` keeps today's 60 s wait for the Mac.
+  - The activity also finishes on an intent with `--ez stop true` (`onNewIntent`, or in `onCreate` before any content). The Mac uses it only when `STOP` could not be sent and `dumpsys activity activities` still lists the activity, so it never starts the activity just to stop it.
+- **Decoders.** Each component creates, configures and starts its `MediaCodec` for the announced size before it sends `HELLO`, so a decoder that cannot be created is known before the Mac builds a display.
+  - The service: when the activity is not decoding, it also creates a probe decoder at the device's screen size and releases it, so the screen can still become a monitor later. It steps the stream size down (2560 × 1600 → 1920 × 1200 → 1280 × 800, same proportions, even sides) until both fit, or only its own when the activity is already decoding. None fits → `ENDED(decoder)`.
+  - The activity: when its decoder cannot be created, it sends `ENDED(decoder)` after `HELLO`. The Mac's picker line then says that the device cannot decode another picture now, and the HDMI monitor is not touched (independence wins over the screen; the reserve above makes this rare).
+  - The spike (D1) records whether the Exynos S10e takes 1080 × 2280 and 2560 × 1600 at once. Throughput at 60 fps on both is measured in the hardware check; if frames drop, the first step of the HDMI size list is lowered.
 - **Pure rules** in `core/MonitorRules.java` (JVM tests in `CoreTests`):
   - which display to use: the presentation display matching the size and name, else the first one;
-  - the stream size (D7);
+  - the stream size and its step-down list when decoders cannot be created (D5 "Decoders", D7);
   - what to do when the `Presentation` is dismissed: display gone → `ENDED(displayRemoved)`; DeX on → `ENDED(dexOn)`; else recreate it after 300 ms, at most 5 times in 30 s, then `ENDED(surfaceLost)`.
 - **Phone state:**
   - `ACTION_SCREEN_OFF` / `ACTION_SCREEN_ON` / `ACTION_USER_PRESENT` plus `KeyguardManager.isKeyguardLocked` → `MONITOR_STATE(locked)`;
@@ -119,16 +137,19 @@ While a session runs, the receiver's `DisplayListener` is the fast path (unplug,
 | `HELLO` | 1 | receiver → Mac | unchanged layout. For the monitor: the stream size the receiver can show (D7) and `hardwareH264` |
 | `ROTATED` | 5 | receiver → Mac | unchanged; for the monitor it means "the display mode changed" |
 | `MONITOR_STATE` | 8 | receiver → Mac | `u8 flags` (bit 0 locked, bit 1 DeX on), `u16 length`, UTF-8 display name. Sent after `HELLO` and on every change |
-| `ENDED` | 9 | receiver → Mac | `u8 reason`: 1 displayRemoved, 2 dexOn, 3 noDisplay, 4 decoder, 5 surfaceLost. The Mac words the reason in its own language |
+| `ENDED` | 9 | receiver → Mac | `u8 reason`: 1 displayRemoved, 2 dexOn, 3 noDisplay, 4 decoder, 5 surfaceLost. The Mac words the reason in its own language. The screen activity sends it too (`decoder`, D5) |
+| `STOP` | 10 | Mac → receiver | empty. The component on this socket ends at once (activity `finish()`, service `stopSelf()`); the other component is not touched |
 
 Encode/parse in both languages with tests for every cut of the stream, an unknown reason, and a name of 0 and 300 bytes.
 
 ### D7. Size of the display and bitrate
 
-- The receiver puts the monitor's current mode into `HELLO`, reduced with the same proportions (even sides) when the long side exceeds 2560 (`SecondDisplay.maxLongSide`) or `VideoCapabilities.areSizeAndRateSupported(w, h, 60)` is false for the decoder. It then halves until supported.
+- The receiver puts the monitor's current mode into `HELLO`, reduced with the same proportions (even sides) when the long side exceeds 2560 (`SecondDisplay.maxLongSide`) or `VideoCapabilities.areSizeAndRateSupported(w, h, 60)` is false for the decoder. It then halves until supported, and steps further down when the decoder cannot be created next to the screen's (D5 "Decoders").
 - The Mac creates the virtual display at exactly that size, 1:1 (points = pixels, as in add-android-second-display D9), 60 Hz. When the stream is smaller than the mode, the monitor's hardware scales it up.
 - A mode change (`ROTATED`) goes through the existing `retarget()`: new mode, capture and encoder restart, and the display and its windows stay.
-- Bitrate: `SecondDisplay.bitrate(overUSB:pixels:)` = the existing 12 / 6 Mbit/s × max(1, pixels / 2 400 000), at most 20 Mbit/s. The tablet's 2000 × 1200 stays the same; 2560 × 1600 gets 10 Mbit/s over Wi‑Fi. Tested; tuned in the hardware check if text smears.
+- Bitrate of one session: `SecondDisplay.bitrate(overUSB:pixels:)` = the existing 12 / 6 Mbit/s × max(1, pixels / 2 400 000), at most 20 Mbit/s. The tablet's 2000 × 1200 stays the same; 2560 × 1600 gets 10.2 Mbit/s over Wi‑Fi.
+- Two sessions of one device share its link (the same adb transport, D11). `SecondDisplay.bitrates(overUSB:pixels:[…])` gives each session its own bitrate, and when their sum exceeds the device's budget, it scales all of them by the same factor to fit. The budget is **14 Mbit/s over Wi‑Fi** and **30 Mbit/s over USB**, which leaves room for HID and adb on the same link. Example over Wi‑Fi: phone screen 1080 × 2280 (6.2 alone) + HDMI 2560 × 1600 (10.2 alone) = 16.4 → scaled to 5.3 + 8.7. A single session always fits its budget (at most 10.2 Mbit/s over Wi‑Fi at 2560 × 1600, at most 20 over USB), so it is never scaled. Sessions of different devices do not share a budget.
+- When the device's second session starts or ends, `SecondDisplays` sets the new bitrate on the running session's encoder live (`DisplayEncoder.setBitrate`, `VTSessionSetProperty` of `AverageBitRate` and `DataRateLimits`): no restart, no new key frame needed. Both rules are tested; the budget is tuned in the hardware check if text smears or HID lags.
 - The virtual display: name `UniversalKM · <device> · HDMI`, product `0x4844`, serial = peer + 1. Vendor, product and serial make it a distinct display to macOS, which remembers where the user put it. No `CGConfigureDisplayOrigin`: the monitor is placed in macOS Settings → Displays like any monitor.
 
 *Alternatives:*
@@ -137,16 +158,29 @@ Encode/parse in both languages with tests for every cut of the stream, an unknow
 
 ### D8. Mac session structure
 
-- `MonitorTarget { peer, kind: .screen | .external }` keys `SecondDisplays.sessions`, `states` and `errors`. `isOn(peer)` keeps meaning the screen (picker). New `externalState(peer)` / `externalNote(peer)` feed the row.
-- `SecondDisplaySession` gets `target`. For `.external` it:
-  - starts with `am start-foreground-service -n …/.MonitorService --ei width … --ei height … --es name …` (no `force-stop`, which would also kill a screen session);
+- **Keys.** `MonitorTarget { peer, kind: .screen | .external }` keys `SecondDisplays.sessions`, `states` and `errors`. The peer is the device (one adb serial; the saved choice is by serial, D4), so a device has up to two sessions side by side. `isOn(peer)` keeps meaning the screen (picker). New `externalState(peer)` / `externalNote(peer)` feed the row. The two sessions of a device have their own virtual display (product `0x4B44` / `0x4844`, the same serial), their own adb forward, their own socket and their own end.
+- **`SecondDisplaySession` gets `target`.** For `.external` it:
+  - starts with `am start-foreground-service -n …/.MonitorService --ei width … --ei height … --es name …`;
   - forwards `localabstract:ukm_display_monitor`;
   - uses a `Host` without a layout rectangle (no `place()`, no `deviceScreen`), and no touch injector;
   - handles `MONITOR_STATE` and `ENDED`;
-  - stops with a forward removal and `am stopservice -n …/.MonitorService`.
+  - stops with `STOP` on its socket, a forward removal and `am stopservice -n …/.MonitorService`.
 
-  `.screen` behaves as today.
-- `SecondDisplays` asks `ExternalMonitorStart.decide` (D4) and enforces the two-session limit and the picker rule (D2). Choosing Monitor in the picker ends the device's external session first.
+  `.screen` keeps today's behavior except how it starts and stops (below). Its `ENDED(decoder)` gives the picker line from D5.
+- **No `am force-stop` per session.** It kills the whole package, so the other target's session would die with it. Every command the Mac sends to `com.universalkm.display` today and what it becomes:
+
+  | Where (today) | Command | Becomes |
+  |---|---|---|
+  | `SecondDisplaySession.run`, line 107 | `am force-stop com.universalkm.display` before the start | removed |
+  | `SecondDisplaySession.run`, line 108 | `am start -n …/.DisplayActivity` | kept for `.screen`; `singleTask` brings a running activity to the front, and its new-client rule (D5) takes the new connection |
+  | `SecondDisplaySession.finish`, line 477 | `am force-stop com.universalkm.display` | per target: `STOP` on the session's socket; then `.screen`: `am start -n …/.DisplayActivity --ez stop true` only if `STOP` could not be sent and `dumpsys activity activities` lists the activity; `.external`: `am stopservice -n …/.MonitorService` |
+  | `SecondDisplaySession.ensureReceiver`, line 314 | `adb install -r ukm-display.apk` | kept, inside the device's update step below |
+  | `SecondDisplaySession.removeStaleForwards` | removes forwards to `SecondDisplay.socket` | per target: only forwards to its own socket name, so it never removes the other session's forward |
+  | (new) | `am start-foreground-service`, `am stopservice`, `pm grant … POST_NOTIFICATIONS` | `.external` only |
+
+  `SecondDisplay` gets `monitorSocketName`, `monitorSocket` and `monitorService` next to the existing constants. `MotionCameras` and `MotionLive` drive `com.universalkm.motion` and are not affected.
+- **Receiver update while the other session runs.** `ensureReceiver` runs one device at a time (a per-serial lock in `SecondDisplays`; the second session waits and checks the version again). When an install is needed and the device's other target runs, `SecondDisplays` ends that session first with the reason "updated", then the session that needs it runs `am force-stop` (the only one left, so the install starts from a clean state) and `adb install -r`. After a successful install, the starting session goes on, and the ended one is started again once with the same target, without a click; its line says "The receiver on the device was updated; the display starts again." Reason: Android kills every process of a package it replaces, so both sessions end anyway; ending the other one on purpose gives a clean end on the Mac and a reason line instead of a lost-connection error. In normal use it is not reached: both sessions of one app run the same bundled receiver, which the first start installs. It is reached when the bundled receiver is newer than the one a running session uses (a dev build whose `Resources/ukm-display.apk` was rebuilt while the app runs, since `bundled` is read on every start); the rule keeps that case clean.
+- **`SecondDisplays`** asks `ExternalMonitorStart.decide` (D4) and enforces one session per target and `maxSessions` (D2). The picker and the switch never end, restart or wait for each other's session; the only cross-target actions are the update step above and the live bitrate change (D7).
 - `UKMVirtualDisplay` gets a `productID` argument (`0x4B44` screen, `0x4844` external) and `+isExternalMonitorDisplayID:`.
 
 ### D9. Layout view and hand-off zones
@@ -202,7 +236,18 @@ The device card today (Android with adb; see `MenuBarView.deviceSwitches`):
 │      ⚠ Screen Recording is needed.  [ Open Settings ] │
 ```
 
-The layout view with option A: the monitor is one more Mac display, drawn like the others. The phone keeps its own rectangle and zone.
+With the picker on Monitor the card keeps the same row; only the Keyboard and mouse switch is hidden, as today. Both run at once:
+
+```
+│      [ Keyboard and mouse | Monitor ]                 │
+│      Monitor on                                       │
+│      Shared clipboard                         [ on ]  │
+│      Wi‑Fi                                    [ on ]  │
+│      External monitor                         [ on ]  │
+│      Showing a Mac display · 2560 × 1600 · Wi‑Fi      │
+```
+
+The layout view with option A: the monitor is one more Mac display, drawn like the others. The phone keeps its own rectangle and zone (or, with the picker on Monitor, its screen display at that rectangle).
 
 ```
 ┌───────────────────────────────────────────────────────┐
@@ -219,7 +264,7 @@ The layout view with option A: the monitor is one more Mac display, drawn like t
 
 - *Pros:*
   - It matches what the hardware is: a second, independent output of the phone.
-  - The phone can stay a keyboard-and-mouse target while it drives the monitor.
+  - The phone can stay a keyboard-and-mouse target, or be a second Mac display, while it drives the monitor: the picker and the switch are independent.
   - The switch saves the choice as the project rule requires. Plugging the monitor in is enough afterwards.
   - It sits with the device's other switches.
   - The row is hidden when no monitor is seen and the switch is off, so tablets without video out see nothing new.
@@ -237,7 +282,7 @@ The layout view with option A: the monitor is one more Mac display, drawn like t
 
 - *Pros:* no new row; one place to pick what the device is for.
 - *Cons:*
-  - It makes keyboard-and-mouse and the HDMI monitor exclusive, which is wrong for the main case (phone on the hub, typed on from the Mac).
+  - It makes keyboard-and-mouse, the phone screen as a monitor and the HDMI monitor exclusive, which breaks Roman's rule that they work independently.
   - The picker is not saved, so the monitor would not come back after unplugging or a restart, breaking the switches rule.
   - Three segments do not fit the 400-pt panel in German or Russian.
   - The segment would have to appear and disappear with the monitor.
@@ -272,22 +317,23 @@ Row details (option A):
   |---|---|
   | off | `<name> connected · W × H` |
   | on, no adb | "The device is not connected through adb." |
-  | on, waiting for the picker | "Waits while the device's own screen is a monitor." |
-  | on, two monitors already | "Two monitors are on already. Turn one off to use this one." |
+  | on, cap reached | "Four Mac displays run on devices already. Turn one off to use this one." |
   | on, no monitor | "No monitor on the device now. Plug one in: the Mac display comes back by itself." |
   | on, DeX | "Samsung DeX is on. Turn DeX off on the phone; the display then starts by itself." |
   | on, Screen Recording | "Screen Recording is needed to send the display." plus an [Open Settings] button |
-  | on, starting | the session's phases ("Installing the receiver on the device…", "Connecting…", "Creating the display…") |
-  | on, running | "Showing a Mac display · W × H · USB/Wi‑Fi" |
+  | on, starting | the session's phases ("Installing the receiver on the device…", "Connecting…", "Creating the display…"); after an update started by the other target: "The receiver on the device was updated; the display starts again." |
+  | on, running | "Showing a Mac display · W × H · USB/Wi‑Fi"; when the stream is smaller than the monitor's mode (D5 "Decoders", D7), "· reduced" is added |
   | on, running, locked | "The phone is locked: the monitor is dark until you unlock it." |
-  | on, failed | the error, then "Tries again in 30 s." or "Turn the switch off and on to try again." |
+  | on, failed | the error (including "The monitor went back to the phone's picture.", D3), then "Tries again in 30 s." or "Turn the switch off and on to try again." |
+
+  The picker's line (today's `SecondDisplays.status`) gets the same cap text instead of "Turn the other monitor off first.", the update line, and "The device cannot decode another picture now. Turn its external monitor off to use the screen." for the screen's `ENDED(decoder)`.
 
 - **Status is never color alone:** warnings get an SF Symbol (`exclamationmark.triangle`, `lock.fill`) and words. Orange is only an extra.
 - **Strings:** the existing session phases are reused. The new strings go into all 10 languages; en and ru are checked by hand.
 
 ### D11. Transport
 
-`MotionCameras.transport(peer)` gives the adb transport, the cable first. A phone on a USB-C hub has its only port on the hub, so in practice the monitor runs over adb Wi‑Fi. That is also why the Wi‑Fi switch and its restore matter here. The running line names the link, and the bitrate follows it (D7).
+`MotionCameras.transport(peer)` gives the adb transport, the cable first. A phone on a USB-C hub has its only port on the hub, so in practice the monitor runs over adb Wi‑Fi. That is also why the Wi‑Fi switch and its restore matter here. The running line names the link, and the bitrate follows it (D7). Both sessions of one device take the same transport, so they share its link and its budget.
 
 ## Risks / Trade-offs
 
@@ -299,7 +345,11 @@ Row details (option A):
 - [The phone's screen stays on at its brightness while the monitor is on (power group)] → documented. The phone is usually on a powered hub, and dimming it is a later change.
 - [macOS moves windows off when the monitor or the connection goes away] → normal macOS behavior. The display's identity is stable, so macOS remembers its place.
 - [Automatic restarts loop on a broken device] → at most 3 tries 30 s apart, then wait for a change (D4).
-- [Two encoders on the Mac at once] → limit of two sessions; measured in the hardware check.
+- [Several encoders on the Mac at once] → cap of four sessions (D2); three at once are measured in the hardware check.
+- [The Exynos S10e cannot run two H.264 decoders (1080 × 2280 and 2560 × 1600) at once, or not both at 60 fps] → the spike checks creation; the service reserves room for the screen and steps the HDMI stream down (D5); the hardware check measures frame drops and lowers the first HDMI step if needed.
+- [Two streams over one phone Wi‑Fi link smear or make HID lag] → a per-device budget of 14 Mbit/s over Wi‑Fi, shared by pixel count (D7); measured and tuned in the hardware check.
+- [Without `force-stop`, a component from a cut-short Mac run stays on the phone] → the new-client rule and `STOP` (D5); a component without a Mac closes itself after 60 s, as the activity does today.
+- [Samsung or the system ends our `Presentation` without telling us, and the monitor falls back to the phone mirror] → the poll's `showsMirror` check restarts the session (D3). On 2026-11-30 logcat showed `SEM_PRESENTATION_STOP displayID : 9, PackageName : com.android.systemui` 30 s after our start while our window stayed; its meaning is not known.
 
 ## Migration Plan
 
@@ -315,6 +365,8 @@ These do not change the approach or the tasks; the defaults below are in the spe
 - Resolution: the current monitor mode (2560 × 1600 on Roman's monitor) at 1:1. A "Resolution" menu with the monitor's modes may follow after the hardware check, if text is too small or Wi‑Fi too soft.
 - Locked phone: the Mac display stays while the phone is locked (windows stay where they are; the line says why the monitor is dark). The alternative would remove it after some minutes.
 - Phone screen: it stays on while the monitor runs (needed so the monitor stays on). Dimming it is a later change.
+- Session cap: four Mac displays on devices at once (D2). Raise it after a hardware check with more devices, if wanted.
+- If the S10e cannot decode both pictures at full size, the HDMI picture is reduced (D5); the phone screen is never reduced for the monitor's sake.
 
 ## Spike results
 
@@ -325,17 +377,25 @@ These do not change the approach or the tasks; the defaults below are in the spe
 | Shell starts the foreground service of the stopped app (R1) | yes: `am start-foreground-service -n com.universalkm.display/.MonitorService` returns no error; `isForeground=true`, type mediaPlayback | dumpsys activity services, 2026-11-30 |
 | `Presentation` shows on the HDMI display | window `ty=PRESENTATION` on `mDisplayId=9`, logcat "presentation shown on display 9" | dumpsys window, logcat, 2026-11-30 |
 | `TYPE_APPLICATION_OVERLAY` for the window | refused (`permission denied for window type 2038`, needs SYSTEM_ALERT_WINDOW); the default Presentation type works without a permission, so do not set a type | logcat, 2026-11-30 |
-| Pattern visible on the monitor | pending Roman | seen |
+| Pattern visible on the monitor | yes: blue bar and frame counter on display 10 at 15:34, with `DisplayActivity` (picker Monitor) running in the same process | seen by Roman, 2026-11-30 15:34 |
 | Phone's own screen keeps its app | focus stays on display 0 (`mCurrentFocus` = the foreground app on display 0; display 9 has no focus, no tasks) | dumpsys window displays, 2026-11-30 |
 | Keys typed on the Mac reach the phone's app | pending | |
 | Mouse pointer location | pending | |
 | Phone locked, then unlocked | pending | |
 | Screen timeout with the pattern on | pending (`screen_off_timeout` setting reads null, the system default applies) | |
-| Monitor unplugged and replugged | pending | |
-| DeX turned on while the pattern shows | pending | |
+| Monitor unplugged and replugged | partly. 14:42:10.507 `HPD Status(previous :1, current : 0)`, `Display device removed: "HDMI Screen"`, the service got `onDisplayRemoved 9` and its `Presentation` ended (`SEM_PRESENTATION_STOP displayID : 9`, 46 s after the start); the spike code then stops itself. 14:46:44 HPD 0 → 1, the display came back as **id 10** with mode ids 23–27 (was 18–22). The spike service does not follow id changes (the real one must, D5). Replug while the real service runs is still pending | logcat, dumpsys display, 2026-11-30 |
+| Why the first service run ended | the HDMI hotplug at 14:42:10 above, not a kill: process 32511 lived on without a window. Whether Roman pulled the cable then or the hub or monitor dropped the signal by itself is not known | logcat, 2026-11-30 |
+| Mac's Monitor start and the receiver process | the Mac's start force-stops the whole package: 14:42:45 `Force stopping com.universalkm.display … Killing 32511` then `START … DisplayActivity from uid 2000`; 15:31:41 and 15:31:44 two force-stops (the previous session's `finish` and the new `run`) then the activity start. The service was not running at those times (it had ended at 14:42:10), so it was not killed by them; a running service would have been. Hence D8 removes per-session `force-stop` | logcat, 2026-11-30 |
+| Phone mirror vs our window on the monitor | with no `Presentation` the HDMI `DisplayDeviceInfo` has `mCurrentLayerStack=0` and Roman saw a copy of the phone screen on the monitor; with ours shown it is `mCurrentLayerStack=10` (the logical HDMI display's stack). Used for the D3 health check and for the executor's checks | dumpsys display, seen, 2026-11-30 |
+| Service and `DisplayActivity` at once (combination 2) | yes at the window level: 15:34:07 `am start-foreground-service` while the activity showed the Mac display on the phone; the service ran in the activity's process 19911, `presentation shown on display 10`, foreground. Two decoders at once not yet checked | logcat, dumpsys activity services, seen, 2026-11-30 |
+| Unexplained | 14:41:54 `SEM_PRESENTATION_STOP displayID : 9, PackageName : com.android.systemui` while our window stayed until 14:42:10 (after a screen state change at 14:41:52) | logcat, 2026-11-30 |
+| Two H.264 decoders at once (1080 × 2280 + 2560 × 1600) | pending (task 1.3) | |
+| DeX turned on while the pattern shows | pending (DeX off throughout so far) | |
 | DeX marker in the full `dumpsys display` with DeX off | none in the display records; the only "DeX" text is `Samsung DeX` among remembered Wi-Fi display entries (not a state); `sem_desktop_mode_enabled` secure setting reads null | dumpsys display, 2026-11-30 |
 | `getSupportedModes()` vs dumpsys modes | pending; dumpsys modes of the HDMI display: 18 = 2560x1600@60.01, 19 = 720x480, 20 = 1280x720, 21 = 1920x1200, 22 = 640x480 | dumpsys display |
 | `preferredDisplayModeId` honored | pending (note only) | |
 | SM-X115 presentation display with a USB-C adapter | not checked (no adapter, tablet not connected to this task) | |
 
 Fixture: `Tests/UniversalKMCoreTests/Fixtures/adb/dumpsys-display-hdmi.txt` holds the two `mBaseDisplayInfo` lines (DeX off): "Built-in Screen" id 0, and "HDMI Screen" id 9 with `FLAG_PRESENTATION`, 2560 x 1600, type EXTERNAL.
+
+Fixtures still to save (task 2.2), as the output of the D3 grep: `dumpsys-display-hdmi-mirror.txt` (no `Presentation`: HDMI id 9 or 10, `mCurrentLayerStack=0`) and `dumpsys-display-hdmi-presentation.txt` (ours shown: id 10, modes 23–27, `mCurrentLayerStack=10`).

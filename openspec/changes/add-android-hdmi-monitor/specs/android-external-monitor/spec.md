@@ -66,6 +66,17 @@ The Mac SHALL create an extended (not mirrored) display with the monitor's curre
 - **WHEN** the monitor runs at 3840 × 2160
 - **THEN** the Mac display is 2560 × 1440 and the monitor shows it full screen
 
+### Requirement: A smaller monitor picture when two pictures do not fit
+When the device cannot decode a picture for its own screen and one for its monitor at full size at once, the monitor's display SHALL be reduced with the same proportions so that both fit, and its running line SHALL say that it is reduced. The device's own screen SHALL never be reduced, stopped or refused because of the monitor while the monitor's reduced size leaves room for it.
+
+#### Scenario: Not enough decoders for two pictures at full size
+- **WHEN** the device cannot decode its own screen's picture and a 2560 × 1600 picture at once, and the monitor display starts
+- **THEN** the Mac display is created at the largest of 1920 × 1200 or 1280 × 800 that the device can decode next to its screen's picture, the monitor shows it full screen, and the line ends with "reduced"
+
+#### Scenario: Phone screen picked after the reduced monitor started
+- **WHEN** the monitor display runs reduced for that reason and the user picks Monitor for the phone's own screen
+- **THEN** the phone's screen becomes a Mac display at its full size and the monitor's display runs on without a gap
+
 ### Requirement: Picture on the monitor
 The monitor SHALL show the Mac display full screen with "Waiting for the Mac…" until the first picture. The device's own screen SHALL keep showing its own apps, and the device SHALL not go to sleep by itself while the display runs. Moving and typing on the Mac display SHALL reach the monitor within 120 ms over Wi‑Fi on the same network.
 
@@ -103,27 +114,35 @@ While the phone's monitor shows a Mac display, the phone SHALL stay a keyboard-a
 - **WHEN** the display runs on the phone's monitor and the cursor passes into the phone through its zone
 - **THEN** keys typed on the Mac appear in the app on the phone's screen, and the monitor keeps showing the Mac display
 
-### Requirement: The device's own screen as a monitor
-The device's own screen and its external monitor SHALL not be Mac displays at the same time. While the picker says Monitor, the external display SHALL not run, its switch SHALL stay on and its line SHALL say that it waits. After the picker returns to Keyboard and mouse, the external display SHALL start again by itself.
+### Requirement: The device's own screen and its monitor are independent
+The device's own screen (the picker: Keyboard and mouse or Monitor) and its external monitor (the switch) SHALL work independently: either, both or neither can be a Mac display at the same time. Changing the picker SHALL never stop, restart or pause the external display, and turning the External monitor switch on or off SHALL never stop, restart or pause the device's screen display or its keyboard-and-mouse mode. Stopping one of them SHALL leave the other one's receiver running on the device.
 
-#### Scenario: Picker set to Monitor
+#### Scenario: Picker set to Monitor while the monitor runs
 - **WHEN** the external display runs and the user picks Monitor for the phone's own screen
-- **THEN** the external display goes away, the phone's screen becomes the Mac display, and the External monitor line says it waits while the device's own screen is a monitor
+- **THEN** the phone's screen becomes one more Mac display, the external display keeps running without a gap (the same macOS display, its windows stay), and the External monitor line keeps saying "Showing a Mac display"
 
 #### Scenario: Back to Keyboard and mouse
-- **WHEN** the picker goes back to Keyboard and mouse while the External monitor switch is on and the monitor is there
-- **THEN** the external display starts again without a click
+- **WHEN** the phone's screen and its monitor are both Mac displays and the picker goes back to Keyboard and mouse
+- **THEN** the phone's screen display goes away, the phone is a keyboard-and-mouse target again, and the external display keeps running without a gap
 
-### Requirement: Two monitors at once
-At most two Mac displays SHALL run on Android devices at the same time, own screens and external monitors together. A start that would be the third SHALL not happen, and the row SHALL say why. A switch-on start SHALL begin by itself as soon as fewer than two run.
+#### Scenario: Monitor switched on while the phone's screen is a monitor
+- **WHEN** the phone's screen is a Mac display through the picker and the user turns the External monitor switch on
+- **THEN** macOS gets one more display on the monitor, and the phone's screen display keeps running without a gap
 
-#### Scenario: Tablet screen and phone monitor
-- **WHEN** the tablet is a monitor through its picker and the phone's External monitor switch is turned on
-- **THEN** macOS has two extra displays, one on the tablet and one on the phone's monitor
+#### Scenario: Monitor switched off while the phone's screen is a monitor
+- **WHEN** both run and the user turns the External monitor switch off
+- **THEN** only the monitor's display goes away; the phone's screen display and its receiver keep running
 
-#### Scenario: A third one
-- **WHEN** two displays run and a third device's External monitor switch is turned on
-- **THEN** no third display appears, the switch stays on, the line says that two monitors are on already, and the display starts by itself when one of the two stops
+### Requirement: Several monitors at once
+Each Android device SHALL have at most one Mac display on its own screen and one on its external monitor. At most four Mac displays SHALL run on Android devices at the same time, own screens and external monitors together. A start that would be the fifth SHALL not happen, and the row SHALL say why. A switch-on start SHALL begin by itself as soon as fewer than four run.
+
+#### Scenario: Tablet screen, phone screen and phone monitor
+- **WHEN** the tablet is a monitor through its picker, the phone is a monitor through its picker, and the phone's External monitor switch is on
+- **THEN** macOS has three extra displays: one on the tablet, one on the phone's screen and one on the phone's monitor
+
+#### Scenario: A fifth one
+- **WHEN** four displays run on devices and another device's External monitor switch is turned on
+- **THEN** no fifth display appears, the switch stays on, the line says that four Mac displays run on devices already, and the display starts by itself when one of the four stops
 
 ### Requirement: Phone locked
 When the phone locks or its screen turns off while the display runs, the Mac SHALL keep the display and its windows and SHALL say in the row that the phone is locked and the monitor is dark until it is unlocked. After unlocking, the picture SHALL come back without a click.
@@ -158,6 +177,13 @@ When the monitor is unplugged, the receiver is closed or the connection to the d
 - **WHEN** the phone leaves the Wi‑Fi network while the display runs over Wi‑Fi
 - **THEN** the display is gone within 5 seconds and comes back by itself when adb reaches the phone again and the monitor is still there
 
+### Requirement: The monitor falls back to the phone's picture
+When the monitor shows the phone's own screen again (Samsung's mirror) while the display runs and the receiver has not said why, the Mac SHALL notice it within 15 seconds, end the display with that reason in the row, and try again as after a failed start.
+
+#### Scenario: Picture replaced by the mirror
+- **WHEN** the display runs and the receiver's picture disappears from the monitor so that it shows a copy of the phone's screen
+- **THEN** within 15 seconds the line says "The monitor went back to the phone's picture." with "Tries again in 30 s.", and the display comes back by itself
+
 ### Requirement: Turning the monitor off
 Turning the switch off SHALL remove the display. Its windows SHALL go back to the other displays, and nothing of the session SHALL stay on the device: no receiver service, no notification, no adb forward. The monitor then shows what the device itself shows there.
 
@@ -166,7 +192,7 @@ Turning the switch off SHALL remove the display. Its windows SHALL go back to th
 - **THEN** the display is gone from macOS, the receiver service and its notification are gone from the phone, `adb forward --list` has no forward to it, and the line shows the monitor's name and resolution
 
 ### Requirement: Cable or Wi‑Fi
-The display SHALL use the device's adb connection, the cable when there is one, else Wi‑Fi. It SHALL send a higher bitrate over the cable and for larger resolutions. The running line SHALL name the link.
+The display SHALL use the device's adb connection, the cable when there is one, else Wi‑Fi. It SHALL send a higher bitrate over the cable and for larger resolutions. When the device's own screen and its monitor are both Mac displays, their streams together SHALL stay within one budget per device and link (14 Mbit/s over Wi‑Fi, 30 Mbit/s over USB), shared by pixel count, and a change of the share SHALL not restart either display. The running line SHALL name the link.
 
 #### Scenario: Phone on a hub, Wi‑Fi only
 - **WHEN** the phone's only USB-C port is on the hub with the monitor and adb reaches the phone over Wi‑Fi
@@ -176,12 +202,20 @@ The display SHALL use the device's adb connection, the cable when there is one, 
 - **WHEN** a device with a monitor is also connected to the Mac with an adb cable
 - **THEN** the picture goes over the cable and the line ends with "USB"
 
+#### Scenario: Two pictures over one phone's Wi‑Fi
+- **WHEN** the phone's screen (1080 × 2280) and its monitor (2560 × 1600) are both Mac displays over Wi‑Fi
+- **THEN** both run, the log shows bitrates of about 5.3 and 8.7 Mbit/s (together at most 14), and the monitor's display was not restarted when the phone's screen display started
+
 ### Requirement: Receiver install and update
 Before the first start, and whenever the device has an older receiver than the one in UniversalKM, the Mac SHALL install the receiver by itself and show that in the line. A receiver that does not match the Mac's protocol SHALL be updated, not used.
 
 #### Scenario: Receiver too old
 - **WHEN** the device has the receiver from UniversalKM 0.1.20 and the switch is turned on
 - **THEN** the line shows "Installing the receiver on the device…", then the display starts without another click
+
+#### Scenario: Update while the device's other display runs
+- **WHEN** the phone's screen is a Mac display and the External monitor switch is turned on while the receiver on the phone is older than the one in UniversalKM
+- **THEN** the phone's screen display ends, the receiver is updated, the monitor's display starts, and the phone's screen display starts again by itself with the line "The receiver on the device was updated; the display starts again." (Android ends every part of an app it replaces, so both have to restart)
 
 ### Requirement: Screen Recording permission
 Without macOS Screen Recording the display SHALL not start. The row SHALL say that Screen Recording is needed, with a button that opens the right page of System Settings. The system dialog SHALL appear only after a click on the switch, never after an automatic start.
